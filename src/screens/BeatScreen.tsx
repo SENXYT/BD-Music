@@ -1,8 +1,10 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { barSeconds, fmtNum, hasOverrides, isStale, positionAt, sectionAt } from '../analysis/flow'
 import { formatTime } from '../audio/engine'
 import { linkImportAvailable, looksLikeUrl } from '../import/linkImport'
 import type { Studio } from '../state/useStudio'
 import { HwKey, Knob, PhaseTag, SectionLabel } from '../ui/controls'
+import { AnalysisPanel } from './AnalysisPanel'
 import { IconLoop, IconPause, IconPlay, IconToStart, IconTrimEnd, IconTrimStart, IconUpload } from '../ui/icons'
 import { Waveform } from '../ui/Waveform'
 
@@ -26,6 +28,35 @@ export function BeatScreen({ studio }: { studio: Studio }) {
   const t = player.currentTime
   const native = linkImportAvailable()
   const [, tick] = useReducer((x: number) => x + 1, 0)
+  const analysis = project?.analysis
+  const stale = !!analysis && isStale(analysis, beat)
+  const fresh = analysis && !stale ? analysis : null
+  const running = studio.analysisState?.stage === 'running'
+  const pos = fresh ? positionAt(fresh, t) : null
+  const section = fresh && pos ? sectionAt(fresh, pos.bar) : undefined
+
+  const waveGrid = useMemo(
+    () =>
+      analysis
+        ? {
+            firstDownbeat: analysis.firstDownbeat,
+            barLen: barSeconds(analysis),
+            barCount: analysis.barCount,
+            sections: analysis.sections,
+            entryBar: analysis.entryBar,
+            stale,
+          }
+        : null,
+    [analysis, stale],
+  )
+
+  // Klick-Raster an die aktuelle Analyse anpassen
+  useEffect(() => {
+    player.setClick(
+      player.clickOn,
+      fresh ? { firstDownbeat: fresh.firstDownbeat, period: fresh.beatPeriod, beatsPerBar: fresh.beatsPerBar } : null,
+    )
+  }, [player, fresh])
 
   // Zeitanzeige während der Wiedergabe aktualisieren
   useEffect(() => {
@@ -48,16 +79,34 @@ export function BeatScreen({ studio }: { studio: Studio }) {
       >
         <div className="flex flex-col justify-center">
           <span className="font-mono text-[10px] tracking-[0.14em] text-mute">TEMPO · BPM</span>
-          <span className="font-mono text-[44px] font-bold leading-none tracking-[-0.02em] text-sig/40">---.-</span>
-          <span className="mt-1 flex items-center gap-1 font-mono text-[10px] text-mute">
-            ANALYSE <PhaseTag phase={2} />
+          <span
+            className={`font-mono text-[44px] font-bold leading-none tracking-[-0.02em] ${fresh ? 'text-sig' : 'text-sig/40'}`}
+          >
+            {fresh ? fmtNum(fresh.bpm) : running ? '···' : '---'}
+          </span>
+          <span className="mt-1 font-mono text-[10px] tracking-[0.08em]">
+            {running ? (
+              <span className="text-dim">ANALYSE {Math.round(studio.analysisState?.percent ?? 0)}%</span>
+            ) : stale ? (
+              <span className="text-warn">VERALTET</span>
+            ) : fresh ? (
+              fresh.confidence.tempo < 0.35 ? (
+                <span className="text-warn">UNSICHER · BITTE PRÜFEN</span>
+              ) : (
+                <span className="text-mute">
+                  {hasOverrides(fresh.overrides) ? 'KORRIGIERT' : 'ERKANNT'}
+                </span>
+              )
+            ) : (
+              <span className="text-mute">NOCH NICHT ANALYSIERT</span>
+            )}
           </span>
         </div>
         <div className="grid grid-cols-2 content-center gap-x-4 gap-y-1 font-mono">
-          <LcdRow label="TONART" value="--" />
-          <LcdRow label="TAKTART" value="-/-" />
-          <LcdRow label="LÄNGE" value={beat ? formatTime(beat.trimEnd - beat.trimStart, false) : '--:--'} />
-          <LcdRow label="FORMAT" value={beat ? (beat.fileName.split('.').pop() ?? '').toUpperCase() : '--'} />
+          <LcdRow label="TONART" value={fresh ? fresh.key.label : '--'} />
+          <LcdRow label="TAKTART" value={fresh ? `${fresh.beatsPerBar}/4` : '-/-'} />
+          <LcdRow label="TAKTE" value={fresh ? String(fresh.barCount) : '--'} />
+          <LcdRow label="S/TAKT" value={fresh ? fmtNum(barSeconds(fresh), 2) : '--'} />
         </div>
       </section>
 
@@ -86,6 +135,7 @@ export function BeatScreen({ studio }: { studio: Studio }) {
             onSeek={(x) => player.seek(x)}
             onTrim={(s, e) => studio.setTrim(s, e, false)}
             onTrimDone={studio.commitProject}
+            grid={waveGrid}
           />
         ) : (
           <div className="flex h-[170px] flex-col items-center justify-center gap-2 rounded-hw border border-dashed border-line2 px-6 text-center">
@@ -101,6 +151,21 @@ export function BeatScreen({ studio }: { studio: Studio }) {
           {formatTime(t)}
           <span className="text-[11px] font-normal text-mute"> / {formatTime(audio?.buffer.duration ?? 0)}</span>
         </span>
+        {pos && (
+          <span className="text-[11px] text-mute">
+            {pos.bar === 0 ? (
+              <span className="font-bold text-dim">AUFTAKT</span>
+            ) : (
+              <>
+                TAKT{' '}
+                <span className="text-[18px] font-bold text-fg">
+                  {pos.bar}.{pos.beat}
+                </span>
+              </>
+            )}
+            {section && <span className={section.kind === 'hook' ? ' text-sig' : ' text-dim'}> {section.label}</span>}
+          </span>
+        )}
         <span className="text-[11px] text-mute">
           LOOP <span className={player.loop ? 'font-bold text-sig' : 'font-bold text-fg'}>{player.loop ? 'AN' : 'AUS'}</span>
         </span>
@@ -156,6 +221,8 @@ export function BeatScreen({ studio }: { studio: Studio }) {
           </button>
         </section>
       )}
+
+      <AnalysisPanel studio={studio} />
 
       {/* Quelle */}
       <section aria-label="Beat laden" className="mt-1 flex flex-col gap-2">

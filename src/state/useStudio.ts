@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { analyzeBeat } from '../analysis/client'
 import { BeatPlayer, computePeaks, decodeAudio } from '../audio/engine'
 import { downloadLink, linkImportAvailable, type LinkProgress } from '../import/linkImport'
 import {
   getStorage,
   newId,
+  type AnalysisOverrides,
   type BeatInfo,
   type Project,
   type ProjectSummary,
@@ -17,6 +19,12 @@ export interface ImportState {
   stage: 'download' | 'decode' | 'save' | 'error'
   percent?: number
   etaSeconds?: number
+  message: string
+}
+
+export interface AnalysisState {
+  stage: 'running' | 'error'
+  percent?: number
   message: string
 }
 
@@ -42,6 +50,11 @@ export function useStudio() {
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [audio, setAudio] = useState<LoadedAudio | null>(null)
   const [importState, setImportState] = useState<ImportState | null>(null)
+  const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null)
+  const audioRef = useRef<LoadedAudio | null>(null)
+  audioRef.current = audio
+  const analysisRun = useRef(0)
+  const analyzeRef = useRef<() => void>(() => {})
   const [, rerender] = useReducer((x: number) => x + 1, 0)
   const playerRef = useRef<BeatPlayer>(null as unknown as BeatPlayer)
   if (!playerRef.current) playerRef.current = new BeatPlayer()
@@ -57,6 +70,9 @@ export function useStudio() {
   const loadBeatAudio = useCallback(
     async (s: StorageBackend, p: Project) => {
       setAudio(null)
+      audioRef.current = null
+      analysisRun.current++
+      setAnalysisState(null)
       player.dispose()
       if (!p.beat) return
       const blob = await s.getFile(p.beat.fileId)
@@ -64,7 +80,8 @@ export function useStudio() {
       const buffer = await decodeAudio(blob)
       const peaks = computePeaks(buffer)
       player.load(buffer, { start: p.beat.trimStart, end: p.beat.trimEnd })
-      setAudio({ buffer, peaks })
+      audioRef.current = { buffer, peaks }
+      setAudio(audioRef.current)
     },
     [player],
   )
@@ -138,6 +155,9 @@ export function useStudio() {
       await storage.setSetting(LAST_PROJECT, p.id)
       player.dispose()
       setAudio(null)
+      audioRef.current = null
+      analysisRun.current++
+      setAnalysisState(null)
       setProject(p)
       projectRef.current = p
       await refreshList(storage)
@@ -185,6 +205,7 @@ export function useStudio() {
         ...p,
         name: p.name === DEFAULT_NAME ? nameFromFile(title) : p.name,
         beat,
+        analysis: undefined,
         updatedAt: Date.now(),
       }
       await s.saveProject(next)
@@ -192,7 +213,9 @@ export function useStudio() {
       projectRef.current = next
       setProject(next)
       player.load(buffer, { start: 0, end: buffer.duration })
-      setAudio({ buffer, peaks: computePeaks(buffer) })
+      const loaded = { buffer, peaks: computePeaks(buffer) }
+      audioRef.current = loaded
+      setAudio(loaded)
       await refreshList(s)
     },
     [player, refreshList],
@@ -229,6 +252,7 @@ export function useStudio() {
           file.name,
         )
         setImportState(null)
+        analyzeRef.current()
       } catch (e) {
         setImportState({ stage: 'error', message: (e as Error).message })
       }
@@ -290,6 +314,7 @@ export function useStudio() {
           res.title,
         )
         setImportState(null)
+        analyzeRef.current()
       } catch (e) {
         setImportState({ stage: 'error', message: (e as Error).message || 'Download fehlgeschlagen.' })
       }
@@ -308,6 +333,47 @@ export function useStudio() {
     [audio, player, updateProject],
   )
 
+  /**
+   * Beat analysieren (Zuschnitt). `overrides` = Korrekturen des Nutzers; `reuse` nutzt die
+   * schon berechneten Merkmale (schnell), wenn sich am Zuschnitt nichts geändert hat.
+   */
+  const analyze = useCallback(
+    async (overrides: AnalysisOverrides = {}, reuse = false) => {
+      const p = projectRef.current
+      const a = audioRef.current
+      if (!p?.beat || !a) return
+      const run = ++analysisRun.current
+      const job = { fileId: p.beat.fileId, trimStart: p.beat.trimStart, trimEnd: p.beat.trimEnd }
+      if (!reuse) setAnalysisState({ stage: 'running', percent: 0, message: 'Beat wird analysiert …' })
+      try {
+        const result = await analyzeBeat(a.buffer, job, overrides, (pr) => {
+          if (run === analysisRun.current)
+            setAnalysisState({ stage: 'running', percent: pr * 100, message: 'Beat wird analysiert …' })
+        }, reuse)
+        if (run !== analysisRun.current) return
+        // Projekt könnte inzwischen gewechselt sein
+        if (projectRef.current?.id !== p.id || projectRef.current.beat?.fileId !== job.fileId) return
+        updateProject((cur) => ({ ...cur, analysis: result }))
+        setAnalysisState(null)
+      } catch (e) {
+        if (run === analysisRun.current) setAnalysisState({ stage: 'error', message: (e as Error).message })
+      }
+    },
+    [updateProject],
+  )
+
+  analyzeRef.current = () => void analyze()
+
+  /** Korrektur anwenden (½×/2×, Takt 1 verschieben, Taktart) und neu auswerten. */
+  const correctAnalysis = useCallback(
+    (fn: (o: AnalysisOverrides, bpb: 3 | 4) => AnalysisOverrides) => {
+      const a = projectRef.current?.analysis
+      if (!a) return
+      void analyze(fn(a.overrides ?? {}, a.beatsPerBar), true)
+    },
+    [analyze],
+  )
+
   const commitProject = useCallback(() => {
     if (projectRef.current) void save(projectRef.current)
   }, [save])
@@ -321,6 +387,10 @@ export function useStudio() {
     player,
     importState,
     clearImportState: () => setImportState(null),
+    analysisState,
+    clearAnalysisState: () => setAnalysisState(null),
+    analyze,
+    correctAnalysis,
     openProject,
     createProject,
     deleteProject,

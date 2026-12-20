@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { formatTime } from '../audio/engine'
+import type { BeatSection } from '../storage/types'
 
 const BAR = 2
 const GAP = 1
@@ -11,6 +12,20 @@ const C = {
   outside: '#15271D',
   head: '#F2F5F3',
   handle: '#3BE37A',
+  barLine: '#1A3326',
+  phraseLine: '#2F5A42',
+  entry: '#E3EAE5',
+}
+
+/** Takt-Raster für die Anzeige (Zeiten in Sekunden der Originaldatei) */
+export interface WaveGrid {
+  firstDownbeat: number
+  barLen: number
+  barCount: number
+  sections: BeatSection[]
+  entryBar: number
+  /** Raster passt nicht mehr zum Zuschnitt → blasser zeichnen */
+  stale?: boolean
 }
 
 interface Props {
@@ -27,6 +42,7 @@ interface Props {
   onTrim: (start: number, end: number) => void
   onTrimDone: () => void
   height?: number
+  grid?: WaveGrid | null
 }
 
 /** Wellenform mit Playhead, Tippen zum Springen und Zieh-Griffen für den Zuschnitt. */
@@ -65,6 +81,15 @@ export function Waveform(p: Props) {
       const t = getTime()
       const mid = height / 2
       const maxH = height - 14
+      const grid = propsRef.current.grid
+      // Taktlinien (jeder 4. Takt = Phrasenanfang kräftiger)
+      if (grid && !grid.stale) {
+        for (let b = 0; b <= grid.barCount; b++) {
+          const bx = Math.round(((grid.firstDownbeat + b * grid.barLen) / duration) * width)
+          g.fillStyle = b % 4 === 0 ? C.phraseLine : C.barLine
+          g.fillRect(bx, 0, 1, height)
+        }
+      }
       for (let i = 0; i < n; i++) {
         const a = Math.floor((i / n) * peaks.length)
         const b = Math.max(a + 1, Math.floor(((i + 1) / n) * peaks.length))
@@ -88,6 +113,12 @@ export function Waveform(p: Props) {
         g.fillRect(dir === 1 ? hx : hx - 10, 0, 10, 16)
         g.fillRect(dir === 1 ? hx : hx - 10, height - 16, 10, 16)
       }
+      // Einstieg
+      if (grid && !grid.stale && grid.entryBar > 1) {
+        const ex = Math.round(x(grid.firstDownbeat + (grid.entryBar - 1) * grid.barLen))
+        g.fillStyle = C.entry
+        for (let y = 0; y < height; y += 8) g.fillRect(ex, y, 2, 4)
+      }
       // Playhead
       g.fillStyle = C.head
       g.fillRect(Math.round(x(t)) - 1, 0, 2, height)
@@ -109,7 +140,7 @@ export function Waveform(p: Props) {
       cancelAnimationFrame(raf)
       ro.disconnect()
     }
-  }, [p.peaks, p.duration, p.trimStart, p.trimEnd, p.playing, p.cursor, height])
+  }, [p.peaks, p.duration, p.trimStart, p.trimEnd, p.playing, p.cursor, p.grid, height])
 
   const timeAt = (clientX: number) => {
     const r = wrapRef.current!.getBoundingClientRect()
@@ -146,14 +177,48 @@ export function Waveform(p: Props) {
     drag.current = null
   }
 
-  // Zeitlineal
-  const steps = [1, 2, 5, 10, 15, 30, 60, 120]
-  const step = steps.find((s) => p.duration / s <= 7) ?? 300
-  const ticks: number[] = []
-  for (let s = 0; s < p.duration; s += step) ticks.push(s)
+  // Lineal: mit Analyse Taktnummern, sonst Zeit
+  const grid = p.grid && !p.grid.stale ? p.grid : null
+  const ticks: { pos: number; label: string }[] = []
+  if (grid) {
+    const step = [1, 2, 4, 8, 16, 32, 64].find((s) => grid.barCount / s <= 8) ?? 128
+    for (let b = 1; b <= grid.barCount; b += step)
+      ticks.push({ pos: grid.firstDownbeat + (b - 1) * grid.barLen, label: `T${b}` })
+  } else {
+    const steps = [1, 2, 5, 10, 15, 30, 60, 120]
+    const step = steps.find((s) => p.duration / s <= 7) ?? 300
+    for (let s = 0; s < p.duration; s += step) ticks.push({ pos: s, label: formatTime(s, false) })
+  }
+  const pct = (t: number) => `${(t / p.duration) * 100}%`
 
   return (
     <div className="flex flex-col">
+      {grid && (
+        <div className="relative mb-[3px] h-[22px]" aria-label="Abschnitte">
+          {grid.sections.map((s) => {
+            const a = grid.firstDownbeat + (s.startBar - 1) * grid.barLen
+            const b = grid.firstDownbeat + (s.endBar - 1) * grid.barLen
+            const look =
+              s.kind === 'hook'
+                ? 'border-sig/60 bg-sigbg text-sig'
+                : s.kind === 'part'
+                  ? 'border-line2 bg-key text-fg'
+                  : 'border-line bg-panel text-mute'
+            return (
+              <button
+                key={s.startBar}
+                type="button"
+                onClick={() => p.onSeek(a)}
+                title={`${s.label}: Takt ${s.startBar}–${s.endBar - 1}`}
+                className={`absolute top-0 h-full overflow-hidden whitespace-nowrap rounded-[2px] border px-[3px] text-left text-[11px] font-bold leading-[20px] tracking-[0.06em] ${look}`}
+                style={{ left: pct(a), width: `calc(${pct(b - a)} - 2px)` }}
+              >
+                {s.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div
         ref={wrapRef}
         className="relative overflow-hidden rounded-hw border border-line"
@@ -174,15 +239,23 @@ export function Waveform(p: Props) {
         }}
       >
         <canvas ref={canvasRef} className="block" />
+        {grid && grid.entryBar > 1 && (
+          <span
+            className="pointer-events-none absolute bottom-[3px] rounded-[2px] bg-fg px-[3px] font-mono text-[10px] font-bold leading-[14px] text-ink"
+            style={{ left: `calc(${pct(grid.firstDownbeat + (grid.entryBar - 1) * grid.barLen)} + 4px)` }}
+          >
+            EINSTIEG
+          </span>
+        )}
       </div>
       <div className="relative mt-[3px] h-[14px]">
-        {ticks.map((s) => (
+        {ticks.map((tk) => (
           <span
-            key={s}
+            key={tk.pos}
             className="absolute top-0 border-l border-[#2F5A42] pl-[3px] font-mono text-[10px] leading-[14px] text-mute"
-            style={{ left: `${(s / p.duration) * 100}%` }}
+            style={{ left: pct(tk.pos) }}
           >
-            {formatTime(s, false)}
+            {tk.label}
           </span>
         ))}
       </div>

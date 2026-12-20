@@ -21,6 +21,54 @@ export interface BeatInfo {
   trimEnd: number
 }
 
+export type SectionKind = 'intro' | 'part' | 'hook' | 'outro'
+
+export interface BeatSection {
+  kind: SectionKind
+  label: string
+  /** 1-basiert, inklusive */
+  startBar: number
+  /** 1-basiert, exklusive */
+  endBar: number
+}
+
+/** Manuelle Korrekturen des Nutzers an der Analyse */
+export interface AnalysisOverrides {
+  /** Faktor auf das erkannte Tempo (0.5 = halb, 2 = doppelt) */
+  tempoFactor?: number
+  beatsPerBar?: 3 | 4
+  /** Takt 1 um so viele Schläge verschieben */
+  downbeatShift?: number
+}
+
+/**
+ * Ergebnis der Beat-Analyse als kompaktes Raster. Alle Zeiten in Sekunden,
+ * bezogen auf die ORIGINALDATEI (nicht auf den Zuschnitt).
+ */
+export interface BeatAnalysis {
+  v: 1
+  /** Für welche Datei + welchen Zuschnitt analysiert wurde (sonst veraltet) */
+  fileId: string
+  trimStart: number
+  trimEnd: number
+  analyzedAt: number
+  bpm: number
+  /** automatisch erkanntes Tempo ohne Korrektur */
+  detectedBpm: number
+  /** Sekunden pro Schlag */
+  beatPeriod: number
+  /** Beginn von Takt 1 */
+  firstDownbeat: number
+  beatsPerBar: 3 | 4
+  barCount: number
+  key: { label: string; tonic: number; mode: 'major' | 'minor'; confidence: number }
+  sections: BeatSection[]
+  /** Takt, in dem man einsteigt (erster Takt nach dem Intro) */
+  entryBar: number
+  confidence: { tempo: number; downbeat: number }
+  overrides: AnalysisOverrides
+}
+
 export interface Project {
   id: string
   name: string
@@ -29,6 +77,7 @@ export interface Project {
   /** Schema-Version des Projekts, für spätere Migrationen */
   version: 1
   beat?: BeatInfo
+  analysis?: BeatAnalysis
 }
 
 export interface ProjectSummary {

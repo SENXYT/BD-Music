@@ -3,17 +3,19 @@
 Deine private App zum Songs-Bauen: Beat laden, analysieren, Text im Takt schreiben, aufnehmen, mixen und exportieren.
 Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein Server, deine Daten bleiben auf dem Gerät.
 
-## Stand: Phase 1 von 7
+## Stand: Phase 2 von 7
 
 | Funktion | Status |
 |---|---|
 | Projekte anlegen, öffnen, umbenennen, löschen | fertig |
 | Beat als Datei laden (mp3, wav, m4a) | fertig |
-| Beat per YouTube-/Video-Link laden | nur in der Android-App, noch ungetestet |
+| Beat per YouTube-/Video-Link laden | fertig (nur in der Android-App) |
 | Wellenform, Play/Pause, Loop, Springen durch Tippen | fertig |
 | Beat zuschneiden (grüne Griffe ziehen oder „START HIER“ / „ENDE HIER“) | fertig |
 | Speicheranzeige in den Einstellungen | fertig |
-| Analyse (BPM, Tonart, Takte …) | Phase 2 |
+| Beat-Analyse: BPM, Tonart, Taktart, Takte, Sekunden pro Takt | fertig, bitte mit echten Beats testen |
+| Struktur (Intro / Part / Hook / Outro), Einstieg, Silben pro Takt | fertig, bitte testen |
+| Korrekturen: Tempo ½× / 2×, Takt 1 früher/später, 4/4 ↔ 3/4, Klick zum Prüfen | fertig |
 | Text, Aufnahme, Mix, Export | Phasen 3–6 |
 
 ## App aufs Handy (Android)
@@ -40,6 +42,19 @@ Damit sich neue Versionen als **Update** installieren lassen (ohne Datenverlust)
 
 **Updates:** Lade einfach die neue APK herunter und installiere sie über die alte. Deine Projekte bleiben erhalten.
 **Achtung:** Wenn du die App *deinstallierst*, sind alle Projekte weg. Eine Sicherung als ZIP-Datei kommt in Phase 6.
+
+## Beat-Analyse benutzen
+
+1. Beat laden (Link oder Datei). Die Analyse startet danach von selbst, sie dauert ein paar Sekunden.
+2. Oben im Anzeigefeld stehen **BPM, Tonart, Taktart, Anzahl Takte** und die **Länge eines Takts** in Sekunden.
+3. Über der Wellenform siehst du die **Abschnitte** (Intro, Part, Hook, Outro). Tippe auf einen Abschnitt, um dorthin zu springen. Die gestrichelte Linie **EINSTIEG** zeigt, wo du anfängst zu rappen bzw. zu singen.
+4. **ZUM EINSTIEG ▸** spielt ab einem Takt vor dem Einstieg.
+5. **SILBEN PRO TAKT** zeigt grob, wie viele Silben in einen Takt passen: langsam, normal, schnell.
+6. **Prüfen:** Schalte **KLICK** an und drücke Play. Der hohe Klick ist Takt 1, die tiefen Klicks sind die anderen Schläge. Wenn es nicht passt:
+   - Klick doppelt so schnell oder halb so schnell wie gefühlt → **½×** oder **2×**
+   - Der hohe Klick liegt nicht auf der „Eins“ → **◂ 1** (früher) oder **1 ▸** (später), bis es passt
+   - Walzer-Gefühl → **3/4**
+7. Wenn du den Zuschnitt änderst, erscheint **NEU ANALYSIEREN**.
 
 ## Im Browser am PC ausprobieren (optional)
 
@@ -71,6 +86,8 @@ Mit `Strg + C` im Terminal stoppst du die App wieder.
 ## Für Entwickler
 
 - `src/storage/`: Speicher-Schicht. Browser nutzt IndexedDB, Android nutzt SQLite und App-Ordner.
-- `src/audio/`: Wiedergabe und Wellenform
+- `src/audio/`: Wiedergabe, Wellenform, Klick
+- `src/analysis/`: Beat-Analyse in TypeScript (läuft im Web Worker). Prüfen mit synthetischen Test-Beats:
+  `python3 scripts/gen_test_beats.py /tmp/beats && npx tsx scripts/eval-analysis.ts /tmp/beats`
 - `android/app/src/main/java/de/songstudio/app/LinkImportPlugin.java`: Link-Import mit yt-dlp auf dem Handy
 - `.github/workflows/android-apk.yml`: automatischer APK-Build

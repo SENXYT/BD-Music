@@ -4,6 +4,7 @@
  *
  * Zeiten sind relativ zum Anfang des übergebenen Signals (= Zuschnitt-Start).
  */
+import type { AnalysisOverrides, BeatSection as Section, SectionKind } from '../storage/types'
 import { FFT, chromaMap, cosine, hann, interp, mean, median, melFilterbank, pearson, smooth, std } from './dsp'
 
 export const ANALYSIS_SR = 22050
@@ -36,30 +37,13 @@ export interface Features {
   bassChroma: Float32Array
 }
 
-export type SectionKind = 'intro' | 'part' | 'hook' | 'outro'
-
-export interface Section {
-  kind: SectionKind
-  label: string
-  /** 1-basiert, inklusive */
-  startBar: number
-  /** 1-basiert, exklusive */
-  endBar: number
-}
+export type { SectionKind, BeatSection as Section, AnalysisOverrides } from '../storage/types'
 
 export interface KeyResult {
   tonic: number
   mode: 'major' | 'minor'
   label: string
   confidence: number
-}
-
-export interface AnalysisOverrides {
-  /** Faktor auf das erkannte Tempo (0.5 oder 2 …) */
-  tempoFactor?: number
-  beatsPerBar?: 3 | 4
-  /** Takt 1 um so viele Schläge verschieben */
-  downbeatShift?: number
 }
 
 export interface RawAnalysis {
@@ -788,10 +772,11 @@ export function analyzeFeatures(f: Features, o: AnalysisOverrides = {}): RawAnal
     const bounds = findBoundaries(rows, barLevels(f, bars, barLen))
     sections = labelSections(f, rows, bars, barLen, bounds)
   }
-  const key = estimateKey(
-    f,
-    phraseStarts(sections, barCount).map((i) => [bars[i], bars[i] + barLen] as [number, number]),
-  )
+  // Tonart hängt nicht von Korrekturen am Raster ab: immer aus der automatischen Analyse
+  const hasOverrides = (o.tempoFactor ?? 1) !== 1 || o.beatsPerBar !== undefined || (o.downbeatShift ?? 0) !== 0
+  const key = hasOverrides
+    ? analyzeFeatures(f).key
+    : estimateKey(f, phraseStarts(sections, barCount).map((i) => [bars[i], bars[i] + barLen] as [number, number]))
   const intro = sections[0]?.kind === 'intro' ? sections[0] : null
   const entryBar = intro ? intro.endBar : 1
 

@@ -45,7 +45,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | # | Inhalt | Status |
 |---|--------|--------|
 | 1 | Setup, Speicher-Schicht, Datei-Upload, Wiedergabe, Wellenform, Zuschneiden, Projekte; Android-Gerüst + automatischer APK-Build; Link-Import on-device | **fertig** (Nutzer: YouTube-Download klappt auf dem Handy) |
-| 2 | Beat-Analyse on-device + Anzeige (Takte, Abschnitte, Einstieg, Silben) | **in Arbeit** |
+| 2 | Beat-Analyse on-device + Anzeige (Takte, Abschnitte, Einstieg, Silben) | **gebaut, wartet auf Nutzer-Test** |
 | 3 | Text-Editor mit Takt-Raster und Silbenzähler | offen |
 | 4 | Aufnahme mit Teleprompter und Takes | offen |
 | 5 | Mix & Master | offen |
@@ -55,7 +55,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 ## Aktueller Stand
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`, Modus-Schalter oben (BEAT/TEXT/REC/MIX/EXP).
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
-- Phase 1 fertig. Phase 2 (Analyse) in Arbeit.
+- Phase 1 fertig. Phase 2 (Analyse) gebaut und gepusht; Nutzer soll mit echten Beats testen (Feedback abwarten, dann Phase 3).
 
 ## Plan Phase 2 (Beat-Analyse)
 - Eigene DSP in TypeScript (`src/analysis/`), läuft im Web Worker, keine externe Bibliothek. Testbar in Node mit synthetischen Beats (`scripts/`).
@@ -67,6 +67,24 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Einstieg = erster Takt nach dem Intro. Silben/Takt = Rate (3,2 / 4,8 / 6,6 Silben pro Sekunde) × Taktlänge.
 - Korrekturen in der App: BPM ½×/2×, Takt 1 um einen Schlag verschieben, Taktart 4/4↔3/4.
 - Ergebnis im Projekt als kompaktes Raster gespeichert (bpm, beatPeriod, firstDownbeat, beatsPerBar, barCount, key, sections, entryBar) + Zuschnitt-Schnappschuss (veraltet, wenn Zuschnitt geändert).
+
+## Fortschritt Phase 2
+- [x] DSP `src/analysis/analyze.ts` + `dsp.ts` (Tempo, Raster, Takt 1, Taktart, Tonart, Struktur, Einstieg)
+- [x] Testbeats `scripts/gen_test_beats.py` (8 Fälle inkl. Endlosschleife, Rauschen+Swing, 3/4) + `scripts/eval-analysis.ts`: **56/56**. `CUT=1.3` (Anschnitt mitten im Takt): 32/32; `CUT=7.77`: 27/32 (reine Schleife → Tonart mehrdeutig; 3/4 angeschnitten → falsche Taktart; Randfall Takt 1 knapp vor 0).
+- [x] Worker `worker.ts` (Merkmale im Cache → Korrekturen in ms), `client.ts` (OfflineAudioContext Mono 22050 Hz), `flow.ts` (Takt/Schlag, Silben, veraltet?)
+- [x] `Project.analysis` (`BeatAnalysis` in `storage/types.ts`, Zeiten absolut zur Originaldatei, Zuschnitt-Schnappschuss, `overrides`)
+- [x] UI: LCD (BPM/Tonart/Taktart/Takte/s pro Takt), Abschnitts-Leiste (antippen = springen), Taktlinien, EINSTIEG-Markierung, Lineal in Takten, Position TAKT x.y / AUFTAKT, Analyse-Feld (Einstieg, Silben, Korrekturen, KLICK-Metronom), „NEU ANALYSIEREN“ bei geändertem Zuschnitt. Analyse startet automatisch nach Import.
+- [x] Browser-Test (Playwright, dev + preview-Build): Analyse ~1,4–1,9 s inkl. Dekodieren, Korrekturen, Neuladen, veraltet → neu analysieren, keine Konsolenfehler
+- [x] Echte Musik (librosa-Beispiele, CC): Vibe Ace 130 (librosa 129) ok; Choice 68 (librosa 136, Halbtempo-Frage, Takt-1-Sicherheit 5 %); Fishin' 88,5 3/4 (librosa 117,5; Stück im 6/8-Gefühl, Taktlänge identisch)
+- [ ] Nutzer-Test auf dem Handy mit eigenen Beats (BPM, Takt 1, Hook-Erkennung)
+
+### Erkenntnisse Analyse
+- Kick-Hinweis (Tiefband-Flux) mit dB-Untergrenze −10 dB, sonst zählen Einsätze aus Stille zu stark; Gesamt-Onset (Timing) bleibt −80 dB (sonst +11 ms Versatz).
+- Takt-Pegel: Mittelwert der dB-Werte mit Untergrenze (Bandmax − 45 dB); Leistungsmittel ist von Kick/Bass dominiert → Hooks fallen nicht auf.
+- Normierung der Takt-Merkmale mit Mindest-Streuung (1,5 dB), sonst erzeugt eine gleichförmige Schleife Schein-Grenzen.
+- Grenzen: Prominenz-Spitzen der Neuheitskurve; am Rand (< 4 Takte) nur bei Leise/Laut-Wechsel; 4er-Raster-Lage aus den Grenzen selbst (Zuschnitt kann mitten in Phrase beginnen).
+- Hook = dichtere Gruppe (Energie+Höhen+Mitten+Onsets) per bester Zweiteilung; 400–4000 Hz-Band wichtig für Hook-Melodien.
+- Tonart: Bass an Phrasenanfängen (aus Abschnitten abgeleitet) gegen Dur/Moll-Verwechslung; Tonart immer aus automatischer Analyse (unabhängig von Korrekturen).
 
 ## Fortschritt Phase 1
 - [x] Projekt-Gerüst (Vite/React/TS/Tailwind, Fonts, Design-Tokens), im Browser getestet (Playwright)
@@ -84,9 +102,12 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 
 ## Dateien / Aufbau
 - `src/storage/` Speicher-Schicht (`types.ts` Schnittstelle, `webBackend.ts`, `nativeBackend.ts`, `index.ts` wählt aus)
-- `src/audio/engine.ts` AudioContext, Dekodieren, Peaks, `BeatPlayer`
+- `src/audio/engine.ts` AudioContext, Dekodieren, Peaks, `BeatPlayer` (inkl. Klick auf dem Raster)
 - `src/import/linkImport.ts` Brücke zum nativen Plugin
-- `src/state/useStudio.ts` zentrale App-Logik (Projekt, Audio, Import)
+- `src/state/useStudio.ts` zentrale App-Logik (Projekt, Audio, Import, Analyse + Korrekturen)
+- `src/analysis/` Beat-Analyse (`analyze.ts` DSP, `dsp.ts` FFT/Mel/Chroma, `worker.ts`, `client.ts`, `flow.ts` Raster-Helfer)
+- `src/screens/AnalysisPanel.tsx` Analyse-Feld im BEAT-Modus
+- `scripts/gen_test_beats.py` + `scripts/eval-analysis.ts` Prüfstand (DEBUG=1 für Zwischenwerte, CUT=s für Anschnitt)
 - `src/screens/` Beat, Projekte, Einstellungen, Platzhalter; `src/ui/` Bedienelemente, Wellenform, Icons
 - `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin
 - Signatur: Schlüssel NIE ins Repo (Repo ist öffentlich). CI holt ihn aus Secrets `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`; ohne Secrets signiert Gradle mit zufälligem Debug-Schlüssel (dann kein Update über alte APK möglich). Lokal: `android/app/songstudio.keystore` + Env `SONGSTUDIO_KS_PASS` (beides gitignored/nicht im Repo).
