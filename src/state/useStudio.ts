@@ -2,11 +2,13 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { analyzeBeat } from '../analysis/client'
 import { BeatPlayer, computePeaks, decodeAudio } from '../audio/engine'
 import { downloadLink, linkImportAvailable, type LinkProgress } from '../import/linkImport'
+import { emptyLyrics } from '../lyrics/layout'
 import {
   getStorage,
   newId,
   type AnalysisOverrides,
   type BeatInfo,
+  type Lyrics,
   type Project,
   type ProjectSummary,
   type StorageBackend,
@@ -62,6 +64,34 @@ export function useStudio() {
   player.onStateChange = rerender
   const projectRef = useRef(project)
   projectRef.current = project
+  const storageRef = useRef(storage)
+  storageRef.current = storage
+  /** Verzögertes Speichern (Text-Editor): Timer + ob noch etwas offen ist */
+  const saveTimer = useRef(0)
+
+  /** Offene Änderungen sofort speichern (vor Projektwechsel, App im Hintergrund). */
+  const flushPending = useCallback(async () => {
+    if (!saveTimer.current) return
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = 0
+    const s = storageRef.current
+    const p = projectRef.current
+    if (s && p) await s.saveProject(p)
+  }, [])
+
+  // Wenn die App in den Hintergrund geht, sofort speichern
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void flushPending()
+    }
+    const onPageHide = () => void flushPending()
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', onPageHide)
+    }
+  }, [flushPending])
 
   const refreshList = useCallback(async (s: StorageBackend) => {
     setProjects(await s.listProjects())
@@ -88,6 +118,7 @@ export function useStudio() {
 
   const openProject = useCallback(
     async (id: string) => {
+      await flushPending()
       const s = storage ?? (await getStorage())
       const p = await s.getProject(id)
       if (!p) return
@@ -99,7 +130,7 @@ export function useStudio() {
         setImportState({ stage: 'error', message: (e as Error).message })
       }
     },
-    [storage, loadBeatAudio],
+    [storage, loadBeatAudio, flushPending],
   )
 
   // Start
@@ -150,6 +181,7 @@ export function useStudio() {
   const createProject = useCallback(
     async (name?: string) => {
       if (!storage) return null
+      await flushPending()
       const p = newProject(name)
       await storage.saveProject(p)
       await storage.setSetting(LAST_PROJECT, p.id)
@@ -163,12 +195,17 @@ export function useStudio() {
       await refreshList(storage)
       return p
     },
-    [storage, player, refreshList],
+    [storage, player, refreshList, flushPending],
   )
 
   const deleteProject = useCallback(
     async (id: string) => {
       if (!storage) return
+      if (projectRef.current?.id === id) {
+        // offenes Speichern verwerfen, sonst käme das gelöschte Projekt zurück
+        window.clearTimeout(saveTimer.current)
+        saveTimer.current = 0
+      }
       await storage.deleteProject(id)
       const list = await storage.listProjects()
       setProjects(list)
@@ -378,6 +415,22 @@ export function useStudio() {
     if (projectRef.current) void save(projectRef.current)
   }, [save])
 
+  /**
+   * Songtext ändern. Wird sofort angezeigt und kurz nach dem letzten Tastendruck
+   * gespeichert (nicht bei jedem Buchstaben in die Datenbank).
+   */
+  const updateLyrics = useCallback(
+    (fn: (l: Lyrics) => Lyrics) => {
+      updateProject((p) => ({ ...p, lyrics: fn(p.lyrics ?? emptyLyrics()) }), false)
+      window.clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(() => {
+        saveTimer.current = 0
+        if (projectRef.current) void save(projectRef.current)
+      }, 800)
+    },
+    [updateProject, save],
+  )
+
   return {
     storage,
     fatal,
@@ -399,6 +452,8 @@ export function useStudio() {
     importLink,
     setTrim,
     commitProject,
+    updateLyrics,
+    flushPending,
   }
 }
 

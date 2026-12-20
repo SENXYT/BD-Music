@@ -91,3 +91,20 @@ export const IconGear = (p: P) => (
     <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
   </Svg>
 )
+
+/** Metronom (Klick) */
+export const IconMetronome = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 3h6l4 18H5L9 3z" />
+    <path d="M12 16l5-9" />
+    <path d="M7.5 16h9" />
+  </Svg>
+)
+
+/** Mitlaufen: Zeilen mit Markierung in der Mitte */
+export const IconFollow = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 5h16M4 19h16" />
+    <path d="M3 12h3l2-2 2 2h11" />
+  </Svg>
+)

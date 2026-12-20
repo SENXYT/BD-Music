@@ -46,7 +46,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 |---|--------|--------|
 | 1 | Setup, Speicher-Schicht, Datei-Upload, Wiedergabe, Wellenform, Zuschneiden, Projekte; Android-Gerüst + automatischer APK-Build; Link-Import on-device | **fertig** (Nutzer: YouTube-Download klappt auf dem Handy) |
 | 2 | Beat-Analyse on-device + Anzeige (Takte, Abschnitte, Einstieg, Silben) | **gebaut, wartet auf Nutzer-Test** |
-| 3 | Text-Editor mit Takt-Raster und Silbenzähler | offen |
+| 3 | Text-Editor mit Takt-Raster und Silbenzähler | **gebaut, wartet auf Nutzer-Test** |
 | 4 | Aufnahme mit Teleprompter und Takes | offen |
 | 5 | Mix & Master | offen |
 | 6 | Vocal-Trennung, Export (Song/Spuren, Musik-Ordner), ZIP-Projekt-Export/-Import, Speicherverwaltung, Reime, Loop/Tempo | offen |
@@ -55,7 +55,18 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 ## Aktueller Stand
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`, Modus-Schalter oben (BEAT/TEXT/REC/MIX/EXP).
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
-- Phase 1 fertig. Phase 2 (Analyse) gebaut und gepusht; Nutzer soll mit echten Beats testen (Feedback abwarten, dann Phase 3).
+- Phase 1 fertig. Phase 2 (Analyse) und Phase 3 (Text) gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Phase 4).
+- Nutzer-Entscheidungen Phase 3 (20.12.2026): **Zeilen-Raster** (jede Zeile = ein Takt, Nummer links, Silben rechts) und **Hook als Baustein** (einmal schreiben, in allen Hooks wiederholt, pro Hook auf eigenen Text umschaltbar).
+
+## Fortschritt Phase 3 (Text)
+- [x] `Project.lyrics` (`Lyrics` in `storage/types.ts`): `bars` (Text je Taktnummer), `hook` (Baustein), `ownHooks` (Starttakte mit eigenem Text), `flow` (Silben-Ziel)
+- [x] `src/lyrics/layout.ts`: Blöcke aus Analyse-Abschnitten; Hook mit Text in eigenen Takten gilt automatisch als „eigen“ (sonst verschwände Text, der ohne Beat geschrieben wurde); Text hinter dem letzten Takt → Block „ÜBRIGE ZEILEN“; Baustein ohne Hook → Block „HOOK-BAUSTEIN“. Ohne Analyse: ein Block „TEXT“, wächst mit.
+- [x] `src/lyrics/syllables.ts`: Vokalgruppen + Doppellaute, Ausnahmeliste Englisch, Zahlen als deutsche Wörter (187, 1999, 24/7), Abkürzungen (BMW), (Klammern) = Adlib zählt nicht. Prüfstand `scripts/eval-syllables.ts`: 34/34.
+- [x] `src/screens/TextScreen.tsx`: Kopfleiste (PLAY, KLICK, MITLAUFEN, TAKT x.y, Ziel LANGSAM/NORMAL/SCHNELL – beim Tippen ausgeblendet), Zeilen als Textfelder (Enter = nächster Takt, Löschen in leerer Zeile = zurück, mehrzeiliges Einfügen verteilt auf Takte), Silben farbig (grün passt / orange zu viel) + Mini-Pegel, Taktnummer = ab einen Takt vorher abspielen, LOOP pro Abschnitt (setzt `player.range`, beim Verlassen zurück), Intro/Outro leer = eingeklappt, TEXT KOPIEREN / LÖSCHEN.
+- [x] Speichern verzögert (`updateLyrics`, 800 ms) + sofort bei Projektwechsel / App im Hintergrund (`flushPending`); beim Löschen des Projekts wird offenes Speichern verworfen.
+- [x] Browser-Test (Playwright, Preview-Build): Tippen, Enter, Einfügen, Baustein/eigene Hook, Abspielen + Markierung, Loop, Neuladen, Kopieren, Schreiben ohne Beat → Beat laden, keine Konsolenfehler
+- [ ] Nutzer-Test auf dem Handy (Tastatur, Silbenzähler mit echten Texten)
+- Reimvorschläge bewusst nicht in Phase 3 (Phase 6 „Reime“, braucht Wortliste).
 
 ## Plan Phase 2 (Beat-Analyse)
 - Eigene DSP in TypeScript (`src/analysis/`), läuft im Web Worker, keine externe Bibliothek. Testbar in Node mit synthetischen Beats (`scripts/`).
@@ -108,6 +119,8 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - `src/state/useStudio.ts` zentrale App-Logik (Projekt, Audio, Import, Analyse + Korrekturen)
 - `src/analysis/` Beat-Analyse (`analyze.ts` DSP, `dsp.ts` FFT/Mel/Chroma, `worker.ts`, `client.ts`, `flow.ts` Raster-Helfer)
 - `src/screens/AnalysisPanel.tsx` Analyse-Feld im BEAT-Modus
+- `src/lyrics/` Songtext (`layout.ts` Blöcke/Baustein/Export, `syllables.ts` Silbenzähler), `src/screens/TextScreen.tsx` TEXT-Modus
+- `scripts/eval-syllables.ts` Prüfstand Silbenzähler
 - `scripts/gen_test_beats.py` + `scripts/eval-analysis.ts` Prüfstand (DEBUG=1 für Zwischenwerte, CUT=s für Anschnitt)
 - `src/screens/` Beat, Projekte, Einstellungen, Platzhalter; `src/ui/` Bedienelemente, Wellenform, Icons
 - `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin
@@ -134,3 +147,4 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 ## Offene Fragen an den Nutzer
 - Repo ist öffentlich – soll es privat werden? (empfohlen für private App)
 - Bitte APK auf dem Handy testen: Datei-Import, YouTube-Link, Neustart der App (bleibt das Projekt?)
+- Phase 3 testen: Schreiben mit Handy-Tastatur (springt Enter in die nächste Zeile?), stimmen die Silben ungefähr, Hook-Baustein verständlich?

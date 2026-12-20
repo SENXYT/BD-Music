@@ -3,6 +3,7 @@ import { BeatScreen } from './screens/BeatScreen'
 import { PlaceholderScreen } from './screens/PlaceholderScreen'
 import { ProjectsScreen } from './screens/ProjectsScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
+import { TextScreen } from './screens/TextScreen'
 import { useStudio } from './state/useStudio'
 import { IconFolder, IconMenu } from './ui/icons'
 
@@ -82,13 +83,7 @@ export default function App() {
 
       <main className="flex-1 overflow-y-auto">
         {mode === 'beat' && <BeatScreen studio={studio} />}
-        {mode === 'text' && (
-          <PlaceholderScreen
-            title="TEXT"
-            phase={3}
-            items={['Eine Zeile = ein Takt, in 4/8/16er-Blöcken', 'Live-Silbenzähler mit Warnung', 'Hook als Baustein', 'Reimvorschläge']}
-          />
-        )}
+        {mode === 'text' && <TextScreen studio={studio} />}
         {mode === 'rec' && (
           <PlaceholderScreen
             title="REC"

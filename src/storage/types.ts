@@ -69,6 +69,25 @@ export interface BeatAnalysis {
   overrides: AnalysisOverrides
 }
 
+/** Flow-Tempo, nach dem sich das Silben-Ziel pro Takt richtet */
+export type FlowId = 'slow' | 'normal' | 'fast'
+
+/**
+ * Songtext im Takt-Raster: eine Zeile = ein Takt.
+ * Hook-Abschnitte teilen sich standardmäßig einen „Baustein“ (einmal schreiben,
+ * überall wiederholt), außer der Nutzer schaltet eine Hook auf eigenen Text.
+ */
+export interface Lyrics {
+  v: 1
+  /** Text je Takt; Schlüssel = Taktnummer (1-basiert) als Text */
+  bars: Record<string, string>
+  /** Hook-Baustein: Eintrag i = i-ter Takt jeder Hook */
+  hook: string[]
+  /** Hooks (Starttakt) mit eigenem Text statt Baustein */
+  ownHooks: number[]
+  flow: FlowId
+}
+
 export interface Project {
   id: string
   name: string
@@ -78,6 +97,7 @@ export interface Project {
   version: 1
   beat?: BeatInfo
   analysis?: BeatAnalysis
+  lyrics?: Lyrics
 }
 
 export interface ProjectSummary {

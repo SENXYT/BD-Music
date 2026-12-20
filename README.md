@@ -3,7 +3,7 @@
 Deine private App zum Songs-Bauen: Beat laden, analysieren, Text im Takt schreiben, aufnehmen, mixen und exportieren.
 Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein Server, deine Daten bleiben auf dem Gerät.
 
-## Stand: Phase 2 von 7
+## Stand: Phase 3 von 7
 
 | Funktion | Status |
 |---|---|
@@ -16,7 +16,8 @@ Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein S
 | Beat-Analyse: BPM, Tonart, Taktart, Takte, Sekunden pro Takt | fertig, bitte mit echten Beats testen |
 | Struktur (Intro / Part / Hook / Outro), Einstieg, Silben pro Takt | fertig, bitte testen |
 | Korrekturen: Tempo ½× / 2×, Takt 1 früher/später, 4/4 ↔ 3/4, Klick zum Prüfen | fertig |
-| Text, Aufnahme, Mix, Export | Phasen 3–6 |
+| Text schreiben im Takt-Raster (eine Zeile = ein Takt), Silbenzähler, Hook-Baustein | fertig, bitte testen |
+| Aufnahme, Mix, Export | Phasen 4–6 |
 
 ## App aufs Handy (Android)
 
@@ -56,6 +57,23 @@ Damit sich neue Versionen als **Update** installieren lassen (ohne Datenverlust)
    - Walzer-Gefühl → **3/4**
 7. Wenn du den Zuschnitt änderst, erscheint **NEU ANALYSIEREN**.
 
+## Text schreiben (TEXT-Modus)
+
+1. Oben auf **TEXT** tippen. Der Song ist nach der Analyse in Abschnitte eingeteilt (Intro, Hook, Part …).
+2. **Eine Zeile = ein Takt.** Links steht die Taktnummer, rechts die Silben der Zeile.
+3. Oben wählst du das **Ziel**: wie viele Silben in einen Takt passen sollen (langsam, normal, schnell).
+   Die Zahl rechts ist **grün**, wenn es passt, **orange**, wenn es zu viele Silben sind, und weiß, wenn noch Platz ist.
+4. **Enter** springt in den nächsten Takt. Löschen in einer leeren Zeile springt zurück.
+5. Text in **(runden Klammern)** ist ein Adlib und zählt nicht mit, z.B. `Wir sind hier (yeah)`.
+6. **Hook:** Du schreibst sie einmal, sie steht dann automatisch in allen Hooks (Baustein).
+   Soll eine Hook anders sein: **EIGENER TEXT** antippen. **ALS BAUSTEIN** macht sie wieder gleich.
+7. **Zum Mithören:** PLAY drücken. Der aktuelle Takt wird grün markiert, mit **MITLAUFEN** scrollt der Text mit.
+   **Taktnummer antippen** spielt ab einen Takt vorher. **LOOP** an einem Abschnitt wiederholt nur diesen Teil.
+8. Längeren Text aus einer anderen App einfügen: Er wird automatisch auf die Takte verteilt (Leerzeilen und Überschriften wie `[Hook]` fallen weg).
+9. Unten: **TEXT KOPIEREN** (ganzer Song mit Überschriften, z.B. für WhatsApp oder Notizen).
+
+Der Text wird automatisch gespeichert. Der Silbenzähler ist eine Schätzung (für deutsche Texte gebaut, häufige englische Wörter wie „yeah“, „life“, „baby“ kennt er).
+
 ## Im Browser am PC ausprobieren (optional)
 
 Nur nötig, wenn du am Computer testen willst. Der Link-Import funktioniert im Browser nicht, nur in der App.
@@ -89,5 +107,6 @@ Mit `Strg + C` im Terminal stoppst du die App wieder.
 - `src/audio/`: Wiedergabe, Wellenform, Klick
 - `src/analysis/`: Beat-Analyse in TypeScript (läuft im Web Worker). Prüfen mit synthetischen Test-Beats:
   `python3 scripts/gen_test_beats.py /tmp/beats && npx tsx scripts/eval-analysis.ts /tmp/beats`
+- `src/lyrics/`: Songtext im Takt-Raster (`layout.ts`) und Silbenzähler (`syllables.ts`). Prüfen: `npx tsx scripts/eval-syllables.ts`
 - `android/app/src/main/java/de/songstudio/app/LinkImportPlugin.java`: Link-Import mit yt-dlp auf dem Handy
 - `.github/workflows/android-apk.yml`: automatischer APK-Build
