@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Song-Studio</string>
+    <string name="title_activity_main">Song-Studio</string>
+    <string name="package_name">de.songstudio.app</string>
+    <string name="custom_url_scheme">de.songstudio.app</string>
+</resources>

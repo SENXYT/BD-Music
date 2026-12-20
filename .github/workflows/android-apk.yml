@@ -1,0 +1,76 @@
+# Baut bei jedem Push automatisch die Android-App (APK)
+# und stellt sie unter „Releases → Song-Studio (neueste APK)“ zum Download bereit.
+name: Android APK
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Web-App bauen
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Signatur-Schlüssel aus Secret holen
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > android/app/songstudio.keystore
+          else
+            echo "::warning::Secret ANDROID_KEYSTORE_B64 fehlt – APK lässt sich nicht als Update installieren."
+          fi
+
+      - name: APK bauen
+        working-directory: android
+        env:
+          SONGSTUDIO_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace \
+            -PappVersionCode=${{ github.run_number }} \
+            -PappVersionName=$(node -p "require('../package.json').version")-${{ github.run_number }}
+          cp app/build/outputs/apk/debug/app-debug.apk ../song-studio.apk
+
+      - name: APK als Download anhängen (Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: song-studio-apk
+          path: song-studio.apk
+
+      - name: APK als Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest song-studio.apk \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Song-Studio (neueste APK)" \
+            --notes "Automatisch gebaut aus ${{ github.ref_name }} @ ${GITHUB_SHA::7}, Build ${{ github.run_number }}."

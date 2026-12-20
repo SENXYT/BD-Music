@@ -51,13 +51,25 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Phase 1 wird umgesetzt (siehe Abschnitt „Fortschritt Phase 1“).
 
 ## Fortschritt Phase 1
-- [ ] Projekt-Gerüst (Vite/React/TS/Tailwind, Fonts, Design-Tokens)
-- [ ] Speicher-Schicht (Schnittstelle + IndexedDB + SQLite/Filesystem)
-- [ ] Datei-Import, Wellenform, Wiedergabe, Zuschneiden
-- [ ] Projektliste (neu, öffnen, umbenennen, löschen)
-- [ ] Capacitor Android + GitHub-Actions-APK-Build
-- [ ] Link-Import-Plugin (youtubedl-android)
-- [ ] README Start-Anleitung
+- [x] Projekt-Gerüst (Vite/React/TS/Tailwind, Fonts, Design-Tokens), im Browser getestet (Playwright)
+- [x] Speicher-Schicht (Schnittstelle + IndexedDB + SQLite/Filesystem) – IndexedDB getestet, SQLite noch nicht auf Gerät
+- [x] Datei-Import, Wellenform, Wiedergabe, Loop, Zuschneiden (Griffe + Tasten), Zeitanzeige
+- [x] Projektliste (neu, öffnen, umbenennen, löschen), Einstellungen mit Speicheranzeige
+- [x] Capacitor Android + Workflow `.github/workflows/android-apk.yml` (Release `apk-latest`)
+- [x] Link-Import-Plugin `LinkImportPlugin.java` (youtubedl-android 0.18.1) – **noch nie kompiliert/getestet**
+- [x] README Start-Anleitung
+- [ ] Android-Build lokal prüfen (braucht Host `dl.google.com` für das Android-SDK)
+- [ ] Nutzer legt Secrets `ANDROID_KEYSTORE_B64` + `ANDROID_KEYSTORE_PASSWORD` an
+- [ ] Erster CI-Build grün + Test auf echtem Handy durch Nutzer
+
+## Dateien / Aufbau
+- `src/storage/` Speicher-Schicht (`types.ts` Schnittstelle, `webBackend.ts`, `nativeBackend.ts`, `index.ts` wählt aus)
+- `src/audio/engine.ts` AudioContext, Dekodieren, Peaks, `BeatPlayer`
+- `src/import/linkImport.ts` Brücke zum nativen Plugin
+- `src/state/useStudio.ts` zentrale App-Logik (Projekt, Audio, Import)
+- `src/screens/` Beat, Projekte, Einstellungen, Platzhalter; `src/ui/` Bedienelemente, Wellenform, Icons
+- `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin
+- Signatur: Schlüssel NIE ins Repo (Repo ist öffentlich). CI holt ihn aus Secrets `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`; ohne Secrets signiert Gradle mit zufälligem Debug-Schlüssel (dann kein Update über alte APK möglich). Lokal: `android/app/songstudio.keystore` + Env `SONGSTUDIO_KS_PASS` (beides gitignored/nicht im Repo).
 
 ## Entscheidungen
 - Farben: Flächen `#0A0A0A`, `#0F1F17`, `#1B3A2A`; Akzent Signalgrün `#3BE37A` für Aktives, Rot `#FF3B30` nur für REC, Amber `#FFA12B` für Warnungen.
@@ -65,10 +77,14 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Zahlen (BPM, Takte, Zeiten, dB) immer Monospace (IBM Plex Mono).
 - Verboten: lila/blaue Verläufe, Glas/Blur, Glow, Emojis als Icons, generische Schatten-Karten.
 - Icons: eigene Inline-SVG-Linien-Icons.
+- Beat wird im Originalformat gespeichert (kein WAV-Umwandeln), Zuschnitt nicht-destruktiv.
+- APK = Debug-Build (WebView-Debugging möglich); versionCode = GitHub-Run-Nummer; Release-Tag `apk-latest`.
 - Noch nicht fertige Funktionen werden sichtbar, aber deaktiviert mit Hinweis „Phase X“ angezeigt.
 
-## Bekannte Bugs
-- keine
+## Bekannte Bugs / Einschränkungen
+- Link-Import geht nur in der Android-App (Browser kann YouTube nicht laden).
+- Kein Zugriff auf GitHub-Actions-Logs aus der Claude-Umgebung (Proxy sperrt `/actions`); Check-Runs sind lesbar.
+- Tempo-Regler und „Vocals entfernen“ sind sichtbar, aber deaktiviert (Phase 6).
 
 ## Offene Fragen an den Nutzer
 - (keine offen)
