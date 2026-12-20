@@ -255,11 +255,13 @@ export function useStudio() {
           const msg =
             pr.stage === 'init'
               ? 'Download-Engine startet …'
-              : pr.stage === 'info'
-                ? 'Video wird gesucht …'
-                : pr.stage === 'convert'
-                  ? 'Audio wird umgewandelt …'
-                  : 'Audio wird geladen …'
+              : pr.stage === 'update'
+                ? 'Download-Engine wird aktualisiert …'
+                : pr.stage === 'info'
+                  ? 'Video wird gesucht …'
+                  : pr.stage === 'convert'
+                    ? 'Audio wird umgewandelt …'
+                    : 'Audio wird geladen …'
           setImportState({ stage: 'download', percent: pr.percent, etaSeconds: pr.etaSeconds, message: msg })
         })
         setImportState({ stage: 'decode', message: 'Audio wird gelesen …' })

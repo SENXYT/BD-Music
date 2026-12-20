@@ -17,7 +17,7 @@ export interface LinkProgress {
   id: string
   percent: number
   etaSeconds: number
-  stage: 'init' | 'info' | 'download' | 'convert'
+  stage: 'init' | 'update' | 'info' | 'download' | 'convert'
 }
 
 interface LinkImportPlugin {

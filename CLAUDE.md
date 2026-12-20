@@ -91,6 +91,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Noch nicht fertige Funktionen werden sichtbar, aber deaktiviert mit Hinweis „Phase X“ angezeigt.
 
 ## Bekannte Bugs / Einschränkungen
+- BEHOBEN (Build ≥ 10): Link-Import schlug fehl, weil die in youtubedl-android 0.18.1 eingebaute yt-dlp-Version (2025.11.12) zu alt war; Fehlermeldung zeigte nur die WARNING-Zeile. Jetzt: Auto-Update max. 1×/Tag vor dem Download, bei Fehler Update + 1 Wiederholung, `--no-warnings`, nur ERROR-Zeilen werden angezeigt. Titel/Länge per `--print-to-file after_move:` statt extra `getInfo`-Aufruf. Auf dem Gerät noch zu bestätigen.
 - Link-Import geht nur in der Android-App (Browser kann YouTube nicht laden).
 - Kein Zugriff auf GitHub-Actions-Logs aus der Claude-Umgebung (Proxy sperrt `/actions`); Check-Runs (Status) sind lesbar → Fehler lieber lokal nachbauen.
 - Release-Build hat `minifyEnabled true` → vor Nutzung ProGuard-Regeln für youtubedl-android/Jackson ergänzen (aktuell nur Debug-Build im Einsatz).
