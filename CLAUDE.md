@@ -66,7 +66,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - [x] Link-Import-Plugin `LinkImportPlugin.java` (youtubedl-android 0.18.1) – kompiliert, **auf Gerät noch ungetestet**
 - [x] README Start-Anleitung
 - [x] Android-Build lokal geprüft: APK baut, signiert mit eigenem Schlüssel (SHA-256 c3d651fe…), ~107 MB
-- [ ] Secrets angelegt, aber `ANDROID_KEYSTORE_B64` nur teilweise kopiert (737/3520 Zeichen) → Nutzer kopiert neu aus `SIGNING-KEY-B64.txt`. CI-Schritt prüft Länge/Passwort und meldet Fehler als Annotation (lesbar über check-runs/annotations).
+- [ ] Secrets angelegt; `ANDROID_KEYSTORE_B64` zuerst unvollständig (737/3520), vom Nutzer neu eingefügt → Build prüfen. CI-Schritt prüft Länge/Passwort und meldet Fehler als Annotation (lesbar über check-runs/annotations).
 - [x] Erster CI-Build grün (Release `apk-latest` vorhanden, noch ohne Secrets → Debug-Schlüssel)
 - [x] App-Icon + dunkler Splash (`assets/`, erzeugt mit `npx @capacitor/assets generate --android`)
 - [ ] Test auf echtem Handy durch Nutzer
