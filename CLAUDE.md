@@ -85,6 +85,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Grenzen: Prominenz-Spitzen der Neuheitskurve; am Rand (< 4 Takte) nur bei Leise/Laut-Wechsel; 4er-Raster-Lage aus den Grenzen selbst (Zuschnitt kann mitten in Phrase beginnen).
 - Hook = dichtere Gruppe (Energie+Höhen+Mitten+Onsets) per bester Zweiteilung; 400–4000 Hz-Band wichtig für Hook-Melodien.
 - Tonart: Bass an Phrasenanfängen (aus Abschnitten abgeleitet) gegen Dur/Moll-Verwechslung; Tonart immer aus automatischer Analyse (unabhängig von Korrekturen).
+- BEHOBEN (Nutzer-Meldung Build 11): Nach Korrekturen (2×, Takt 1 verschieben) zerfiel die Struktur in viele Parts ohne Hook, weil die Abschnitte auf dem korrigierten Raster neu erkannt wurden. Jetzt: Abschnitte immer aus der automatischen Analyse, per `mapSections` zeitgenau auf das neue Raster übertragen.
 
 ## Fortschritt Phase 1
 - [x] Projekt-Gerüst (Vite/React/TS/Tailwind, Fonts, Design-Tokens), im Browser getestet (Playwright)

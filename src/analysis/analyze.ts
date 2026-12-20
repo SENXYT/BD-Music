@@ -727,6 +727,25 @@ function phraseStarts(sections: Section[], barCount: number): number[] {
   return out.sort((x, y) => x - y)
 }
 
+/** Abschnitte der automatischen Analyse (in Sekunden) auf ein anderes Takt-Raster übertragen. */
+function mapSections(auto: RawAnalysis, firstDownbeat: number, barLen: number, barCount: number): Section[] {
+  if (barCount <= 0) return []
+  const autoLen = auto.beatPeriod * auto.beatsPerBar
+  const toBar = (autoBar: number) => {
+    const t = auto.firstDownbeat + (autoBar - 1) * autoLen
+    return Math.max(1, Math.min(barCount + 1, Math.round((t - firstDownbeat) / barLen) + 1))
+  }
+  const out: Section[] = []
+  auto.sections.forEach((sec, i) => {
+    const startBar = i === 0 ? 1 : toBar(sec.startBar)
+    const endBar = i === auto.sections.length - 1 ? barCount + 1 : toBar(sec.endBar)
+    if (endBar > startBar) out.push({ ...sec, startBar, endBar })
+  })
+  // lückenlos halten
+  for (let i = 1; i < out.length; i++) out[i].startBar = out[i - 1].endBar
+  return out
+}
+
 export function analyzeFeatures(f: Features, o: AnalysisOverrides = {}): RawAnalysis {
   const est = estimateTempo(f)
   const base = resolveHalfTime(f, est.bpm)
@@ -766,17 +785,24 @@ export function analyzeFeatures(f: Features, o: AnalysisOverrides = {}): RawAnal
   const barCount = Math.max(0, Math.floor((f.duration - firstDownbeat + 0.25 * barLen) / barLen))
   const bars = Array.from({ length: barCount }, (_, i) => firstDownbeat + i * barLen)
 
-  let sections: Section[] = []
-  if (barCount > 0) {
-    const rows = barFeatures(f, bars, barLen)
-    const bounds = findBoundaries(rows, barLevels(f, bars, barLen))
-    sections = labelSections(f, rows, bars, barLen, bounds)
-  }
-  // Tonart hängt nicht von Korrekturen am Raster ab: immer aus der automatischen Analyse
+  // Korrekturen (½×/2×, Takt 1 verschieben, Taktart) ändern nur das Raster. Tonart und
+  // Abschnitte kommen immer aus der automatischen Analyse; die Abschnitte werden nur auf
+  // das neue Raster übertragen (sonst zerfällt z.B. bei 2× alles in viele Parts ohne Hook).
   const hasOverrides = (o.tempoFactor ?? 1) !== 1 || o.beatsPerBar !== undefined || (o.downbeatShift ?? 0) !== 0
-  const key = hasOverrides
-    ? analyzeFeatures(f).key
-    : estimateKey(f, phraseStarts(sections, barCount).map((i) => [bars[i], bars[i] + barLen] as [number, number]))
+  let sections: Section[] = []
+  let key: KeyResult
+  if (hasOverrides) {
+    const auto = analyzeFeatures(f)
+    key = auto.key
+    sections = mapSections(auto, firstDownbeat, barLen, barCount)
+  } else {
+    if (barCount > 0) {
+      const rows = barFeatures(f, bars, barLen)
+      const bounds = findBoundaries(rows, barLevels(f, bars, barLen))
+      sections = labelSections(f, rows, bars, barLen, bounds)
+    }
+    key = estimateKey(f, phraseStarts(sections, barCount).map((i) => [bars[i], bars[i] + barLen] as [number, number]))
+  }
   const intro = sections[0]?.kind === 'intro' ? sections[0] : null
   const entryBar = intro ? intro.endBar : 1
 
