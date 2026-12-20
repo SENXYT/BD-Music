@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+@import "@fontsource/barlow-condensed/800.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/700.css";
+
+/* Design-Tokens „Mischpult“ (Variante B) */
+@theme {
+  --color-ink: #0A0A0A;
+  --color-panel: #0F1F17;
+  --color-line: #1B3A2A;
+  --color-line2: #2A4535;
+  --color-key: #141C17;
+  --color-wavebg: #0C150F;
+  --color-wave: #2C5E42;
+  --color-sig: #3BE37A;
+  --color-sigdark: #2AB862;
+  --color-sigbg: #123322;
+  --color-rec: #FF3B30;
+  --color-warn: #FFA12B;
+  --color-fg: #E3EAE5;
+  --color-dim: #A9C2B3;
+  --color-mute: #8FB09C;
+
+  --font-ui: "Barlow Condensed", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --radius-hw: 4px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink);
+  color: var(--color-fg);
+  font-family: var(--font-ui);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-sig);
+  outline-offset: 2px;
+}
+
+input::placeholder {
+  color: #7c9988;
+}
+
+/* Hardware-Taste: gedrückt = Unterkante weg */
+.hw-key:active:not(:disabled) {
+  border-bottom-width: 1px;
+  transform: translateY(2px);
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}

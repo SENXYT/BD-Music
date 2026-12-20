@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { BeatPlayer, computePeaks, decodeAudio } from '../audio/engine'
+import { downloadLink, linkImportAvailable, type LinkProgress } from '../import/linkImport'
+import {
+  getStorage,
+  newId,
+  type BeatInfo,
+  type Project,
+  type ProjectSummary,
+  type StorageBackend,
+} from '../storage'
+
+export const DEFAULT_NAME = 'Neues Projekt'
+const LAST_PROJECT = 'lastProjectId'
+
+export interface ImportState {
+  stage: 'download' | 'decode' | 'save' | 'error'
+  percent?: number
+  etaSeconds?: number
+  message: string
+}
+
+export interface LoadedAudio {
+  buffer: AudioBuffer
+  peaks: Float32Array
+}
+
+function nameFromFile(name: string) {
+  return name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 60) || DEFAULT_NAME
+}
+
+function newProject(name = DEFAULT_NAME): Project {
+  const now = Date.now()
+  return { id: newId(), name, createdAt: now, updatedAt: now, version: 1 }
+}
+
+/** Zentrale App-Logik: Speicher, aktuelles Projekt, Beat-Audio, Import. */
+export function useStudio() {
+  const [storage, setStorage] = useState<StorageBackend | null>(null)
+  const [fatal, setFatal] = useState<string | null>(null)
+  const [project, setProject] = useState<Project | null>(null)
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [audio, setAudio] = useState<LoadedAudio | null>(null)
+  const [importState, setImportState] = useState<ImportState | null>(null)
+  const [, rerender] = useReducer((x: number) => x + 1, 0)
+  const playerRef = useRef<BeatPlayer>(null as unknown as BeatPlayer)
+  if (!playerRef.current) playerRef.current = new BeatPlayer()
+  const player = playerRef.current
+  player.onStateChange = rerender
+  const projectRef = useRef(project)
+  projectRef.current = project
+
+  const refreshList = useCallback(async (s: StorageBackend) => {
+    setProjects(await s.listProjects())
+  }, [])
+
+  const loadBeatAudio = useCallback(
+    async (s: StorageBackend, p: Project) => {
+      setAudio(null)
+      player.dispose()
+      if (!p.beat) return
+      const blob = await s.getFile(p.beat.fileId)
+      if (!blob) throw new Error('Beat-Datei fehlt im Speicher.')
+      const buffer = await decodeAudio(blob)
+      const peaks = computePeaks(buffer)
+      player.load(buffer, { start: p.beat.trimStart, end: p.beat.trimEnd })
+      setAudio({ buffer, peaks })
+    },
+    [player],
+  )
+
+  const openProject = useCallback(
+    async (id: string) => {
+      const s = storage ?? (await getStorage())
+      const p = await s.getProject(id)
+      if (!p) return
+      setProject(p)
+      await s.setSetting(LAST_PROJECT, id)
+      try {
+        await loadBeatAudio(s, p)
+      } catch (e) {
+        setImportState({ stage: 'error', message: (e as Error).message })
+      }
+    },
+    [storage, loadBeatAudio],
+  )
+
+  // Start
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const s = await getStorage()
+        setStorage(s)
+        const list = await s.listProjects()
+        setProjects(list)
+        const last = await s.getSetting<string>(LAST_PROJECT)
+        const id = list.find((x) => x.id === last)?.id ?? list[0]?.id
+        if (id) {
+          const p = await s.getProject(id)
+          if (p) {
+            setProject(p)
+            await loadBeatAudio(s, p).catch((e) => setImportState({ stage: 'error', message: e.message }))
+          }
+        }
+      } catch (e) {
+        setFatal(`Speicher konnte nicht geöffnet werden: ${(e as Error).message}`)
+      }
+    })()
+  }, [loadBeatAudio])
+
+  const save = useCallback(
+    async (p: Project) => {
+      if (!storage) return
+      await storage.saveProject(p)
+      await refreshList(storage)
+    },
+    [storage, refreshList],
+  )
+
+  /** Projekt ändern; `persist=false` für schnelle Zwischenstände (z.B. beim Ziehen). */
+  const updateProject = useCallback(
+    (fn: (p: Project) => Project, persist = true) => {
+      const cur = projectRef.current
+      if (!cur) return
+      const next = { ...fn(cur), updatedAt: Date.now() }
+      projectRef.current = next
+      setProject(next)
+      if (persist) void save(next)
+    },
+    [save],
+  )
+
+  const createProject = useCallback(
+    async (name?: string) => {
+      if (!storage) return null
+      const p = newProject(name)
+      await storage.saveProject(p)
+      await storage.setSetting(LAST_PROJECT, p.id)
+      player.dispose()
+      setAudio(null)
+      setProject(p)
+      projectRef.current = p
+      await refreshList(storage)
+      return p
+    },
+    [storage, player, refreshList],
+  )
+
+  const deleteProject = useCallback(
+    async (id: string) => {
+      if (!storage) return
+      await storage.deleteProject(id)
+      const list = await storage.listProjects()
+      setProjects(list)
+      if (projectRef.current?.id === id) {
+        player.dispose()
+        setAudio(null)
+        setProject(null)
+        projectRef.current = null
+        if (list[0]) await openProject(list[0].id)
+      }
+    },
+    [storage, player, openProject],
+  )
+
+  const renameProject = useCallback(
+    async (id: string, name: string) => {
+      if (!storage) return
+      const clean = name.trim().slice(0, 60) || DEFAULT_NAME
+      if (projectRef.current?.id === id) {
+        updateProject((p) => ({ ...p, name: clean }))
+      } else {
+        const p = await storage.getProject(id)
+        if (p) await save({ ...p, name: clean, updatedAt: Date.now() })
+      }
+    },
+    [storage, updateProject, save],
+  )
+
+  /** Neuen Beat ins aktuelle Projekt setzen (alter Beat wird ersetzt). */
+  const attachBeat = useCallback(
+    async (s: StorageBackend, p: Project, beat: BeatInfo, buffer: AudioBuffer, title: string) => {
+      const old = p.beat?.fileId
+      const next: Project = {
+        ...p,
+        name: p.name === DEFAULT_NAME ? nameFromFile(title) : p.name,
+        beat,
+        updatedAt: Date.now(),
+      }
+      await s.saveProject(next)
+      if (old && old !== beat.fileId) await s.deleteFile(old)
+      projectRef.current = next
+      setProject(next)
+      player.load(buffer, { start: 0, end: buffer.duration })
+      setAudio({ buffer, peaks: computePeaks(buffer) })
+      await refreshList(s)
+    },
+    [player, refreshList],
+  )
+
+  const ensureProject = useCallback(async () => projectRef.current ?? (await createProject()), [createProject])
+
+  const importFile = useCallback(
+    async (file: File) => {
+      if (!storage) return
+      try {
+        setImportState({ stage: 'decode', message: 'Datei wird gelesen …' })
+        const buffer = await decodeAudio(file)
+        const p = await ensureProject()
+        if (!p) return
+        setImportState({ stage: 'save', message: 'Wird gespeichert …' })
+        const stored = await storage.putFile(
+          { id: newId(), projectId: p.id, kind: 'beat', name: file.name, mime: file.type || 'audio/mpeg' },
+          file,
+        )
+        await attachBeat(
+          storage,
+          p,
+          {
+            fileId: stored.id,
+            fileName: file.name,
+            mime: stored.mime,
+            duration: buffer.duration,
+            source: 'upload',
+            trimStart: 0,
+            trimEnd: buffer.duration,
+          },
+          buffer,
+          file.name,
+        )
+        setImportState(null)
+      } catch (e) {
+        setImportState({ stage: 'error', message: (e as Error).message })
+      }
+    },
+    [storage, ensureProject, attachBeat],
+  )
+
+  const importLink = useCallback(
+    async (url: string) => {
+      if (!storage) return
+      if (!linkImportAvailable() || !storage.adoptNativeFile) {
+        setImportState({
+          stage: 'error',
+          message: 'Link-Import läuft direkt auf dem Handy und geht nur in der Android-App. Im Browser bitte eine Datei laden.',
+        })
+        return
+      }
+      try {
+        const p = await ensureProject()
+        if (!p) return
+        const id = newId()
+        setImportState({ stage: 'download', percent: 0, message: 'Verbinde …' })
+        const res = await downloadLink(url, id, (pr: LinkProgress) => {
+          const msg =
+            pr.stage === 'init'
+              ? 'Download-Engine startet …'
+              : pr.stage === 'info'
+                ? 'Video wird gesucht …'
+                : pr.stage === 'convert'
+                  ? 'Audio wird umgewandelt …'
+                  : 'Audio wird geladen …'
+          setImportState({ stage: 'download', percent: pr.percent, etaSeconds: pr.etaSeconds, message: msg })
+        })
+        setImportState({ stage: 'decode', message: 'Audio wird gelesen …' })
+        const ext = res.path.split('.').pop() ?? 'm4a'
+        const stored = await storage.adoptNativeFile(
+          { id, projectId: p.id, kind: 'beat', name: `${res.title}.${ext}`, mime: res.mime, size: res.size },
+          res.path,
+        )
+        const blob = await storage.getFile(stored.id)
+        if (!blob) throw new Error('Heruntergeladene Datei nicht gefunden.')
+        const buffer = await decodeAudio(blob)
+        await attachBeat(
+          storage,
+          p,
+          {
+            fileId: stored.id,
+            fileName: stored.name,
+            mime: stored.mime,
+            duration: buffer.duration,
+            source: 'link',
+            sourceUrl: url.trim(),
+            trimStart: 0,
+            trimEnd: buffer.duration,
+          },
+          buffer,
+          res.title,
+        )
+        setImportState(null)
+      } catch (e) {
+        setImportState({ stage: 'error', message: (e as Error).message || 'Download fehlgeschlagen.' })
+      }
+    },
+    [storage, ensureProject, attachBeat],
+  )
+
+  const setTrim = useCallback(
+    (start: number, end: number, persist: boolean) => {
+      const dur = audio?.buffer.duration ?? 0
+      const s = Math.max(0, Math.min(start, dur))
+      const e = Math.max(s + 0.5, Math.min(end, dur))
+      player.setRange(s, e)
+      updateProject((p) => (p.beat ? { ...p, beat: { ...p.beat, trimStart: s, trimEnd: e } } : p), persist)
+    },
+    [audio, player, updateProject],
+  )
+
+  const commitProject = useCallback(() => {
+    if (projectRef.current) void save(projectRef.current)
+  }, [save])
+
+  return {
+    storage,
+    fatal,
+    project,
+    projects,
+    audio,
+    player,
+    importState,
+    clearImportState: () => setImportState(null),
+    openProject,
+    createProject,
+    deleteProject,
+    renameProject,
+    importFile,
+    importLink,
+    setTrim,
+    commitProject,
+  }
+}
+
+export type Studio = ReturnType<typeof useStudio>

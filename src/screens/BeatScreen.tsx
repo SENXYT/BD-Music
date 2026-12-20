@@ -1,0 +1,255 @@
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { formatTime } from '../audio/engine'
+import { linkImportAvailable, looksLikeUrl } from '../import/linkImport'
+import type { Studio } from '../state/useStudio'
+import { HwKey, Knob, PhaseTag, SectionLabel } from '../ui/controls'
+import { IconLoop, IconPause, IconPlay, IconToStart, IconTrimEnd, IconTrimStart, IconUpload } from '../ui/icons'
+import { Waveform } from '../ui/Waveform'
+
+const ACCEPT = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg'
+
+function LcdRow({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <span className="text-[10px] tracking-[0.12em] text-mute">{label}</span>
+      <span className="text-right text-[15px] font-bold">{value}</span>
+    </>
+  )
+}
+
+export function BeatScreen({ studio }: { studio: Studio }) {
+  const { project, audio, player, importState } = studio
+  const [link, setLink] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
+  const beat = project?.beat
+  const busy = importState && importState.stage !== 'error'
+  const t = player.currentTime
+  const native = linkImportAvailable()
+  const [, tick] = useReducer((x: number) => x + 1, 0)
+
+  // Zeitanzeige während der Wiedergabe aktualisieren
+  useEffect(() => {
+    if (!player.playing) return
+    const id = window.setInterval(tick, 100)
+    return () => window.clearInterval(id)
+  }, [player.playing])
+
+  const onLoadLink = () => {
+    if (!looksLikeUrl(link)) return
+    void studio.importLink(link)
+  }
+
+  return (
+    <div className="flex flex-col gap-[14px] px-4 pb-6 pt-3">
+      {/* LCD */}
+      <section
+        aria-label="Beat-Daten"
+        className="flex items-stretch justify-between rounded-hw border border-line bg-panel px-3 py-[10px]"
+      >
+        <div className="flex flex-col justify-center">
+          <span className="font-mono text-[10px] tracking-[0.14em] text-mute">TEMPO · BPM</span>
+          <span className="font-mono text-[44px] font-bold leading-none tracking-[-0.02em] text-sig/40">---.-</span>
+          <span className="mt-1 flex items-center gap-1 font-mono text-[10px] text-mute">
+            ANALYSE <PhaseTag phase={2} />
+          </span>
+        </div>
+        <div className="grid grid-cols-2 content-center gap-x-4 gap-y-1 font-mono">
+          <LcdRow label="TONART" value="--" />
+          <LcdRow label="TAKTART" value="-/-" />
+          <LcdRow label="LÄNGE" value={beat ? formatTime(beat.trimEnd - beat.trimStart, false) : '--:--'} />
+          <LcdRow label="FORMAT" value={beat ? (beat.fileName.split('.').pop() ?? '').toUpperCase() : '--'} />
+        </div>
+      </section>
+
+      {/* Wellenform */}
+      <section aria-label="Wellenform" className="flex flex-col gap-1">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[13px] font-bold tracking-[0.06em] text-dim">
+            {beat ? 'ZUSCHNITT' : 'BEAT'}
+          </span>
+          {beat && (
+            <span className="font-mono text-[11px] text-mute">
+              <span className="text-fg">{formatTime(beat.trimStart)}</span> –{' '}
+              <span className="text-fg">{formatTime(beat.trimEnd)}</span>
+            </span>
+          )}
+        </div>
+        {audio && beat ? (
+          <Waveform
+            peaks={audio.peaks}
+            duration={audio.buffer.duration}
+            trimStart={beat.trimStart}
+            trimEnd={beat.trimEnd}
+            getTime={() => player.currentTime}
+            playing={player.playing}
+            cursor={player.playing ? -1 : t}
+            onSeek={(x) => player.seek(x)}
+            onTrim={(s, e) => studio.setTrim(s, e, false)}
+            onTrimDone={studio.commitProject}
+          />
+        ) : (
+          <div className="flex h-[170px] flex-col items-center justify-center gap-2 rounded-hw border border-dashed border-line2 px-6 text-center">
+            <span className="text-[20px] font-bold tracking-[0.06em]">NOCH KEIN BEAT</span>
+            <span className="text-[15px] text-dim">Unten einen Link einfügen oder eine Audio-Datei laden.</span>
+          </div>
+        )}
+      </section>
+
+      {/* Positionszeile */}
+      <div className="flex items-center justify-between border-y border-line py-2 font-mono">
+        <span className="text-[18px] font-bold">
+          {formatTime(t)}
+          <span className="text-[11px] font-normal text-mute"> / {formatTime(audio?.buffer.duration ?? 0)}</span>
+        </span>
+        <span className="text-[11px] text-mute">
+          LOOP <span className={player.loop ? 'font-bold text-sig' : 'font-bold text-fg'}>{player.loop ? 'AN' : 'AUS'}</span>
+        </span>
+      </div>
+
+      {/* Transport */}
+      <section aria-label="Transport" className="flex items-start gap-[10px]">
+        <HwKey label="ANFANG" icon={<IconToStart />} disabled={!audio} onClick={() => player.seek(player.range.start)} />
+        <HwKey
+          label={player.playing ? 'PAUSE' : 'PLAY'}
+          icon={player.playing ? <IconPause size={24} /> : <IconPlay size={24} />}
+          variant="primary"
+          wide
+          disabled={!audio}
+          onClick={() => player.toggle()}
+        />
+        <HwKey
+          label="LOOP"
+          icon={<IconLoop />}
+          variant="toggle"
+          active={player.loop}
+          disabled={!audio}
+          onClick={() => player.setLoop(!player.loop)}
+        />
+        <div className="flex flex-1 justify-center">
+          <Knob value={0.5} label="TEMPO" display="100%" disabled hint="Tempo ändern kommt in Phase 6" />
+        </div>
+      </section>
+
+      {/* Zuschnitt-Tasten */}
+      {beat && (
+        <section aria-label="Zuschneiden" className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => studio.setTrim(t, beat.trimEnd, true)}
+            className="flex h-11 items-center justify-center gap-1 rounded-hw border border-line2 bg-key text-[14px] font-semibold tracking-[0.06em]"
+          >
+            <IconTrimStart size={18} /> START HIER
+          </button>
+          <button
+            type="button"
+            onClick={() => studio.setTrim(beat.trimStart, t, true)}
+            className="flex h-11 items-center justify-center gap-1 rounded-hw border border-line2 bg-key text-[14px] font-semibold tracking-[0.06em]"
+          >
+            ENDE HIER <IconTrimEnd size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={() => studio.setTrim(0, beat.duration, true)}
+            className="h-11 rounded-hw border border-line text-[14px] font-semibold tracking-[0.06em] text-dim"
+          >
+            ZURÜCKSETZEN
+          </button>
+        </section>
+      )}
+
+      {/* Quelle */}
+      <section aria-label="Beat laden" className="mt-1 flex flex-col gap-2">
+        <div className="flex items-baseline justify-between">
+          <SectionLabel htmlFor="beat-link">QUELLE</SectionLabel>
+          <span className="font-mono text-[10px] text-mute">YOUTUBE · MP3 · WAV · M4A</span>
+        </div>
+        <div className="flex gap-[6px]">
+          <input
+            id="beat-link"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && onLoadLink()}
+            placeholder={native ? 'Link einfügen' : 'Link (nur in der Android-App)'}
+            className="h-11 min-w-0 flex-1 rounded-hw border border-line bg-panel px-3 text-[16px] text-fg outline-none focus:border-sig"
+          />
+          <button
+            type="button"
+            aria-label="Audio-Datei laden"
+            disabled={!!busy}
+            onClick={() => fileRef.current?.click()}
+            className="flex h-11 w-11 items-center justify-center rounded-hw border border-line bg-panel text-fg disabled:opacity-40"
+          >
+            <IconUpload size={20} />
+          </button>
+          <button
+            type="button"
+            disabled={!!busy || !looksLikeUrl(link)}
+            onClick={onLoadLink}
+            className="h-11 rounded-hw bg-fg px-[14px] text-[16px] font-extrabold tracking-[0.08em] text-ink disabled:opacity-40"
+          >
+            LADEN
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept={ACCEPT}
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (f) void studio.importFile(f)
+            }}
+          />
+        </div>
+
+        {importState && <ImportStatus state={importState} onClose={studio.clearImportState} />}
+
+        <button
+          type="button"
+          disabled
+          className="flex h-10 items-center justify-between rounded-hw border border-dashed border-line2 px-3 text-[15px] font-semibold tracking-[0.06em] text-dim disabled:opacity-60"
+        >
+          VOCALS ENTFERNEN (INSTRUMENTAL)
+          <PhaseTag phase={6} />
+        </button>
+        {beat?.source === 'link' && beat.sourceUrl && (
+          <span className="truncate font-mono text-[10px] text-mute">QUELLE: {beat.sourceUrl}</span>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function ImportStatus({ state, onClose }: { state: NonNullable<Studio['importState']>; onClose: () => void }) {
+  if (state.stage === 'error') {
+    return (
+      <div role="alert" className="flex items-start justify-between gap-3 rounded-hw border border-warn/60 bg-[#1F1608] p-3">
+        <span className="text-[15px] leading-snug text-warn">{state.message}</span>
+        <button type="button" onClick={onClose} className="h-8 shrink-0 px-2 font-mono text-[11px] text-dim">
+          OK
+        </button>
+      </div>
+    )
+  }
+  const pct = state.percent ?? null
+  return (
+    <div role="status" className="flex flex-col gap-2 rounded-hw border border-line bg-panel p-3">
+      <div className="flex justify-between font-mono text-[11px]">
+        <span className="text-dim">{state.message}</span>
+        <span className="text-fg">
+          {pct !== null ? `${Math.round(pct)}%` : ''}
+          {state.etaSeconds && state.etaSeconds > 0 ? ` · ${state.etaSeconds}s` : ''}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-[1px] bg-ink">
+        <div
+          className={`h-full bg-sig ${pct === null ? 'w-1/3 animate-pulse' : ''}`}
+          style={pct !== null ? { width: `${Math.max(2, pct)}%` } : undefined}
+        />
+      </div>
+    </div>
+  )
+}
