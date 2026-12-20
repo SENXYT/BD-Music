@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { analyzeBeat } from '../analysis/client'
-import { BeatPlayer, computePeaks, decodeAudio } from '../audio/engine'
+import { BeatPlayer, computePeaks, decodeAudio, type VocalClip } from '../audio/engine'
 import { downloadLink, linkImportAvailable, type LinkProgress } from '../import/linkImport'
 import { emptyLyrics } from '../lyrics/layout'
+import { addTake as addTakeTo, emptyRecording, resolveClips, setTakeUsed, type VocalOpts } from '../recording/takes'
 import {
   getStorage,
   newId,
@@ -10,6 +11,9 @@ import {
   type BeatInfo,
   type Lyrics,
   type Project,
+  type Recording,
+  type Take,
+  type VocalLane,
   type ProjectSummary,
   type StorageBackend,
 } from '../storage'
@@ -68,6 +72,13 @@ export function useStudio() {
   storageRef.current = storage
   /** Verzögertes Speichern (Text-Editor): Timer + ob noch etwas offen ist */
   const saveTimer = useRef(0)
+  /** Dekodierte Takes (fileId → Audio), nur für das offene Projekt */
+  const takeBuffers = useRef(new Map<string, AudioBuffer>())
+  const takeFailed = useRef(new Set<string>())
+  const takeLoading = useRef(new Map<string, Promise<AudioBuffer | null>>())
+  const vocalOpts = useRef<VocalOpts>({})
+  /** Läuft gerade eine Aufnahme? Dann sind Moduswechsel gesperrt. */
+  const [recBusy, setRecBusy] = useState(false)
 
   /** Offene Änderungen sofort speichern (vor Projektwechsel, App im Hintergrund). */
   const flushPending = useCallback(async () => {
@@ -431,6 +442,142 @@ export function useStudio() {
     [updateProject, save],
   )
 
+  // ---- Takes (Phase 4)
+
+  /** Take-Audio laden (einmal, dann aus dem Zwischenspeicher). */
+  const loadTake = useCallback((fileId: string): Promise<AudioBuffer | null> => {
+    const have = takeBuffers.current.get(fileId)
+    if (have) return Promise.resolve(have)
+    const s = storageRef.current
+    if (!s || takeFailed.current.has(fileId)) return Promise.resolve(null)
+    let p = takeLoading.current.get(fileId)
+    if (!p) {
+      p = (async () => {
+        try {
+          const blob = await s.getFile(fileId)
+          if (!blob) throw new Error('fehlt')
+          const buf = await decodeAudio(blob)
+          takeBuffers.current.set(fileId, buf)
+          return buf
+        } catch {
+          takeFailed.current.add(fileId)
+          return null
+        } finally {
+          takeLoading.current.delete(fileId)
+        }
+      })()
+      takeLoading.current.set(fileId, p)
+    }
+    return p
+  }, [])
+
+  /** Hörbare Takes an den Player geben; fehlendes Audio nachladen und dann nochmal. */
+  const refreshVocals = useCallback(() => {
+    const rec = projectRef.current?.recording
+    const clips = rec ? resolveClips(rec, vocalOpts.current) : []
+    const ready: VocalClip[] = []
+    const missing: string[] = []
+    for (const c of clips) {
+      const buffer = takeBuffers.current.get(c.fileId)
+      if (buffer) ready.push({ buffer, start: c.start, from: c.from, to: c.to })
+      else if (!takeFailed.current.has(c.fileId)) missing.push(c.fileId)
+    }
+    player.setVocals(ready)
+    if (missing.length) {
+      const pid = projectRef.current?.id
+      void Promise.all(missing.map(loadTake)).then(() => {
+        if (projectRef.current?.id === pid) refreshVocals()
+      })
+    }
+  }, [player, loadTake])
+
+  // Neues Projekt: Zwischenspeicher leeren
+  const projectId = project?.id
+  useEffect(() => {
+    takeBuffers.current.clear()
+    takeFailed.current.clear()
+    vocalOpts.current = {}
+  }, [projectId])
+
+  // Takes geändert (aufgenommen, gewählt, gelöscht, stumm): neu an den Player
+  const recording = project?.recording
+  useEffect(() => {
+    refreshVocals()
+  }, [recording, projectId, refreshVocals])
+
+  /** Während der Aufnahme / beim Vorhören andere Spur-Auswahl hören. Wirkt sofort. */
+  const setVocalOpts = useCallback(
+    (opts: VocalOpts) => {
+      vocalOpts.current = opts
+      refreshVocals()
+    },
+    [refreshVocals],
+  )
+
+  const updateRecording = useCallback(
+    (fn: (r: Recording) => Recording) => {
+      updateProject((p) => ({ ...p, recording: fn(p.recording ?? emptyRecording()) }))
+    },
+    [updateProject],
+  )
+
+  /** Neuen Take speichern (Datei + Eintrag im Projekt, gleich ausgewählt). */
+  const saveTake = useCallback(
+    async (take: Omit<Take, 'fileId'>, wav: Blob, buffer: AudioBuffer) => {
+      const s = storageRef.current
+      const p = projectRef.current
+      if (!s || !p) throw new Error('Kein Projekt offen.')
+      const laneName = { main: 'haupt', double: 'double', adlib: 'adlib' }[take.lane]
+      const stored = await s.putFile(
+        { id: newId(), projectId: p.id, kind: 'take', name: `${laneName}-take-${take.no}.wav`, mime: 'audio/wav' },
+        wav,
+      )
+      takeBuffers.current.set(stored.id, buffer)
+      // Projekt könnte inzwischen gewechselt sein (sollte während der Aufnahme nicht gehen)
+      if (projectRef.current?.id !== p.id) return
+      updateRecording((r) => addTakeTo(r, { ...take, fileId: stored.id }))
+    },
+    [updateRecording],
+  )
+
+  const deleteTake = useCallback(
+    async (id: string) => {
+      const t = projectRef.current?.recording?.takes.find((x) => x.id === id)
+      if (!t) return
+      updateRecording((r) => ({ ...r, takes: r.takes.filter((x) => x.id !== id) }))
+      takeBuffers.current.delete(t.fileId)
+      await storageRef.current?.deleteFile(t.fileId)
+      await storageRef.current?.usage()
+    },
+    [updateRecording],
+  )
+
+  const chooseTake = useCallback(
+    (id: string, used: boolean) => updateRecording((r) => setTakeUsed(r, id, used)),
+    [updateRecording],
+  )
+
+  /** Take zeitlich verschieben (Feinkorrektur, wenn er zu früh/spät klingt). */
+  const nudgeTake = useCallback(
+    (id: string, seconds: number) =>
+      updateRecording((r) => ({
+        ...r,
+        takes: r.takes.map((t) =>
+          t.id === id ? { ...t, start: t.start + seconds, in: t.in + seconds, out: t.out + seconds } : t,
+        ),
+      })),
+    [updateRecording],
+  )
+
+  const setLaneMuted = useCallback(
+    (lane: VocalLane, muted: boolean) =>
+      updateRecording((r) => ({
+        ...r,
+        muted: muted ? [...r.muted.filter((l) => l !== lane), lane] : r.muted.filter((l) => l !== lane),
+      })),
+    [updateRecording],
+  )
+
   return {
     storage,
     fatal,
@@ -454,6 +601,15 @@ export function useStudio() {
     commitProject,
     updateLyrics,
     flushPending,
+    recBusy,
+    setRecBusy,
+    setVocalOpts,
+    loadTake,
+    saveTake,
+    deleteTake,
+    chooseTake,
+    nudgeTake,
+    setLaneMuted,
   }
 }
 

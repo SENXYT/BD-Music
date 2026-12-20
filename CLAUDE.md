@@ -47,7 +47,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | 1 | Setup, Speicher-Schicht, Datei-Upload, Wiedergabe, Wellenform, Zuschneiden, Projekte; Android-Gerüst + automatischer APK-Build; Link-Import on-device | **fertig** (Nutzer: YouTube-Download klappt auf dem Handy) |
 | 2 | Beat-Analyse on-device + Anzeige (Takte, Abschnitte, Einstieg, Silben) | **gebaut, wartet auf Nutzer-Test** |
 | 3 | Text-Editor mit Takt-Raster und Silbenzähler | **gebaut, wartet auf Nutzer-Test** |
-| 4 | Aufnahme mit Teleprompter und Takes | offen |
+| 4 | Aufnahme mit Teleprompter und Takes | **gebaut, wartet auf Nutzer-Test** |
 | 5 | Mix & Master | offen |
 | 6 | Vocal-Trennung, Export (Song/Spuren, Musik-Ordner), ZIP-Projekt-Export/-Import, Speicherverwaltung, Reime, Loop/Tempo | offen |
 | 7 | Share-Target, Feinschliff, Installationsanleitung APK | offen |
@@ -55,8 +55,10 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 ## Aktueller Stand
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`, Modus-Schalter oben (BEAT/TEXT/REC/MIX/EXP).
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
-- Phase 1 fertig. Phase 2 (Analyse) und Phase 3 (Text) gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Phase 4).
+- Phase 1 fertig. Phase 2 (Analyse), Phase 3 (Text) und Phase 4 (Aufnahme) gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Phase 5).
+- Phase 3 lag auf Branch `claude/affectionate-gates-ltz7bo`; Phase 4 baut darauf auf (Branch `claude/affectionate-mayer-csf5hg`).
 - Nutzer-Entscheidungen Phase 3 (20.12.2026): **Zeilen-Raster** (jede Zeile = ein Takt, Nummer links, Silben rechts) und **Hook als Baustein** (einmal schreiben, in allen Hooks wiederholt, pro Hook auf eigenen Text umschaltbar).
+- Nutzer-Entscheidungen Phase 4 (20.12.2026): Teleprompter **„Große Zeile“** (aktueller Takt groß, davor klein, danach mittel/klein, Schlag-Kästchen), **abschnittweise** aufnehmen mit Takes + Punch-in, **3 Spuren** Haupt/Double/Adlib.
 
 ## Fortschritt Phase 3 (Text)
 - [x] `Project.lyrics` (`Lyrics` in `storage/types.ts`): `bars` (Text je Taktnummer), `hook` (Baustein), `ownHooks` (Starttakte mit eigenem Text), `flow` (Silben-Ziel)
@@ -67,6 +69,18 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - [x] Browser-Test (Playwright, Preview-Build): Tippen, Enter, Einfügen, Baustein/eigene Hook, Abspielen + Markierung, Loop, Neuladen, Kopieren, Schreiben ohne Beat → Beat laden, keine Konsolenfehler
 - [ ] Nutzer-Test auf dem Handy (Tastatur, Silbenzähler mit echten Texten)
 - Reimvorschläge bewusst nicht in Phase 3 (Phase 6 „Reime“, braucht Wortliste).
+
+## Fortschritt Phase 4 (Aufnahme)
+- [x] `Project.recording` (`Recording`/`Take`/`VocalLane` in `storage/types.ts`): Takes mit Songzeiten (wie Analyse: absolut zur Beat-Originaldatei) `start` (1. Sample, Latenz abgezogen), `in`/`out` (hörbar), `fromBar`/`toBar`, `usedAt` (ausgewählt; neuer liegt bei Überschneidung oben), `peaks` (Mini-Wellenform), `peak`, `latency`. `muted` = stumme Spuren. Audio als WAV 16 Bit mono (FileKind `take`).
+- [x] `src/recording/mic.ts`: getUserMedia ohne Echo-/Rausch-/Pegelfilter, AudioWorklet (als Blob-URL eingebettet) im gemeinsamen AudioContext liefert Stücke mit `currentFrame` → sample-genaue Zuordnung. Songzeit = `clock.songTime + (frame/sr − clock.ctxTime) − latenz`.
+- [x] `src/audio/engine.ts` `BeatPlayer`: Start mit 40 ms Vorlauf (`LEAD`) zu fester AudioContext-Zeit (`clock`), `play(from, {preRoll})` erlaubt Start vor dem Zuschnitt (nur Klick), `countInUntil` = Vorzähler-Klicks auch ohne KLICK, `setVocals()` plant Gesangs-Clips pro Durchgang (auch in Schleife, mit 6-ms-Blenden).
+- [x] `src/recording/takes.ts`: `resolveClips` (pro Spur, zuletzt gewählt gewinnt; `exclude` = Bereich der aufnehmenden Spur stumm; `preview` = Take vorhören), `addTake`/`setTakeUsed` (ganz verdeckte Takes werden abgewählt), `detectBounds` (Auftakt nur nach ≥150 ms Pause bis 2 Schläge vorher; Ausklingen bis 1 Schlag nur wenn das Wort endet – sonst würde beim Punch-in Mitgerapptes den alten Take überschreiben).
+- [x] `src/recording/latency.ts`: 8 Klicks über Lautsprecher, Einsatz im Mikro suchen, Median ±4 ms; Einstellung `recLatency` ({ms, source}). Ohne Messung Schätzung aus `baseLatency + outputLatency + Track-latency`.
+- [x] `src/screens/RecScreen.tsx` + `Teleprompter.tsx`: REC/STOP, HÖREN, KLICK, Teleprompter, Pegel (MIKRO AN/AUS), Spuren (rot = Aufnahme, HÖREN/STUMM), Bereich (Abschnitte + GANZER SONG + VON/BIS TAKT), Takes (ANHÖREN, NEHMEN/AKTIV/AKTIV (TEILS), ±10 ms, LÖSCHEN), EINRICHTUNG (Latenz messen/±5). Auto-Stopp 1 Schlag nach Bereichsende; App im Hintergrund → stoppen + speichern; während der Aufnahme Modus/Projekte gesperrt (`studio.recBusy`).
+- [x] Android: `RECORD_AUDIO` + `MODIFY_AUDIO_SETTINGS` im Manifest (Capacitor fragt bei getUserMedia selbst), `ScreenPlugin.java` hält den Bildschirm während der Aufnahme an (`src/native/screen.ts`, im Browser Wake Lock).
+- [x] Prüfstand `scripts/eval-takes.ts`: 15/15 (Auftakt/Ausklingen, Punch-in, Vorhören, Stumm, Abwählen).
+- [x] Browser-Test (Playwright, Preview-Build, Fake-Mikro): 3 Takes + Punch-in (AKTIV/AKTIV (TEILS)/NEHMEN), Double-Spur, Verwerfen, früh stoppen, Neuladen, BEAT/TEXT mit Spuren, keine Konsolenfehler. **Loopback-Test** (Ausgang → „Mikro“): Latenz gemessen 22 ms (8/8), aufgenommener Beat liegt 0,4 ms neben dem Original.
+- [ ] Nutzer-Test auf dem Handy (Mikro-Berechtigung, Latenz messen, Sync mit Kabel-Kopfhörern, Bildschirm bleibt an)
 
 ## Plan Phase 2 (Beat-Analyse)
 - Eigene DSP in TypeScript (`src/analysis/`), läuft im Web Worker, keine externe Bibliothek. Testbar in Node mit synthetischen Beats (`scripts/`).
@@ -121,9 +135,11 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - `src/screens/AnalysisPanel.tsx` Analyse-Feld im BEAT-Modus
 - `src/lyrics/` Songtext (`layout.ts` Blöcke/Baustein/Export, `syllables.ts` Silbenzähler), `src/screens/TextScreen.tsx` TEXT-Modus
 - `scripts/eval-syllables.ts` Prüfstand Silbenzähler
+- `src/recording/` Aufnahme (`mic.ts` Mikro + Worklet, `latency.ts` Messung, `takes.ts` Takes/Spuren/Auftakt, `wav.ts`), `src/screens/RecScreen.tsx` + `Teleprompter.tsx` REC-Modus, `src/native/screen.ts` Bildschirm an
+- `scripts/eval-takes.ts` Prüfstand Takes
 - `scripts/gen_test_beats.py` + `scripts/eval-analysis.ts` Prüfstand (DEBUG=1 für Zwischenwerte, CUT=s für Anschnitt)
 - `src/screens/` Beat, Projekte, Einstellungen, Platzhalter; `src/ui/` Bedienelemente, Wellenform, Icons
-- `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin
+- `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin + ScreenPlugin
 - Signatur: Schlüssel NIE ins Repo (Repo ist öffentlich). CI holt ihn aus Secrets `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`; ohne Secrets signiert Gradle mit zufälligem Debug-Schlüssel (dann kein Update über alte APK möglich). Lokal: `android/app/songstudio.keystore` + Env `SONGSTUDIO_KS_PASS` (beides gitignored/nicht im Repo).
 
 ## Entscheidungen
@@ -143,8 +159,11 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Release-Build hat `minifyEnabled true` → vor Nutzung ProGuard-Regeln für youtubedl-android/Jackson ergänzen (aktuell nur Debug-Build im Einsatz).
 - Kein Emulator in der Sitzung: SQLite-Speicher und Link-Import sind nur kompiliert, nicht ausgeführt.
 - Tempo-Regler und „Vocals entfernen“ sind sichtbar, aber deaktiviert (Phase 6).
+- Aufnahme (Phase 4) auf dem Gerät ungetestet. Risiken: Android-WebView schaltet bei offenem Mikro evtl. in den Telefon-Modus (leiser/anderer Ausgang) – mit `echoCancellation:false` sollte das nicht passieren; Bluetooth-Kopfhörer: Messung geht nicht (Mikro hört nichts), Latenz von Hand. Takes sind WAV (~5,8 MB/Minute bei 48 kHz) → Speicherverwaltung in Phase 6.
+- Takes spielen in allen Modi mit (BEAT/TEXT/REC); Lautstärke pro Spur kommt mit Phase 5 (MIX).
 
 ## Offene Fragen an den Nutzer
 - Repo ist öffentlich – soll es privat werden? (empfohlen für private App)
 - Bitte APK auf dem Handy testen: Datei-Import, YouTube-Link, Neustart der App (bleibt das Projekt?)
 - Phase 3 testen: Schreiben mit Handy-Tastatur (springt Enter in die nächste Zeile?), stimmen die Silben ungefähr, Hook-Baustein verständlich?
+- Phase 4 testen: Mikro-Erlaubnis, LATENZ MESSEN (welcher Wert?), mit Kabel-Kopfhörern aufnehmen – liegt der Take auf dem Beat? Teleprompter gut lesbar? Bleibt der Bildschirm an?

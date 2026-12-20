@@ -5,7 +5,7 @@ export function HwKey(props: {
   label: string
   icon: ReactNode
   onClick?: () => void
-  variant?: 'normal' | 'primary' | 'toggle'
+  variant?: 'normal' | 'primary' | 'toggle' | 'rec'
   active?: boolean
   disabled?: boolean
   wide?: boolean
@@ -17,6 +17,10 @@ export function HwKey(props: {
   const look =
     variant === 'primary'
       ? 'bg-sig border-sigdark text-ink'
+      : variant === 'rec'
+        ? active
+          ? 'bg-rec border-[#A3221B] text-ink'
+          : 'bg-key border-rec text-rec'
       : variant === 'toggle' && active
         ? 'bg-key border-sig text-sig'
         : 'bg-key border-line2 text-fg'
@@ -33,7 +37,9 @@ export function HwKey(props: {
         {icon}
       </button>
       <span
-        className={`text-[12px] font-semibold tracking-[0.1em] ${variant === 'toggle' && active ? 'text-sig' : 'text-dim'}`}
+        className={`text-[12px] font-semibold tracking-[0.1em] ${
+          variant === 'toggle' && active ? 'text-sig' : variant === 'rec' ? 'text-rec' : 'text-dim'
+        }`}
       >
         {label}
       </span>

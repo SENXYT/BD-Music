@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BeatScreen } from './screens/BeatScreen'
 import { PlaceholderScreen } from './screens/PlaceholderScreen'
+import { RecScreen } from './screens/RecScreen'
 import { ProjectsScreen } from './screens/ProjectsScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { TextScreen } from './screens/TextScreen'
@@ -34,6 +35,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setOverlay('projects')}
+          disabled={studio.recBusy}
           className="min-w-0 text-left"
           aria-label="Projekte öffnen"
         >
@@ -46,7 +48,8 @@ export default function App() {
             type="button"
             aria-label="Projekte"
             onClick={() => setOverlay('projects')}
-            className="flex h-11 w-11 items-center justify-center rounded-hw border border-line bg-panel"
+            disabled={studio.recBusy}
+            className="flex h-11 w-11 disabled:opacity-40 items-center justify-center rounded-hw border border-line bg-panel"
           >
             <IconFolder size={20} />
           </button>
@@ -54,7 +57,8 @@ export default function App() {
             type="button"
             aria-label="Einstellungen"
             onClick={() => setOverlay('settings')}
-            className="flex h-11 w-11 items-center justify-center rounded-hw border border-line bg-panel"
+            disabled={studio.recBusy}
+            className="flex h-11 w-11 disabled:opacity-40 items-center justify-center rounded-hw border border-line bg-panel"
           >
             <IconMenu size={20} />
           </button>
@@ -70,7 +74,8 @@ export default function App() {
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => setMode(m.id)}
-              className={`flex h-11 items-center justify-center gap-[5px] text-[16px] tracking-[0.08em] ${
+              disabled={studio.recBusy && !active}
+              className={`flex h-11 disabled:opacity-40 items-center justify-center gap-[5px] text-[16px] tracking-[0.08em] ${
                 i > 0 ? 'border-l border-line' : ''
               } ${active ? 'bg-sig font-extrabold text-ink' : 'font-bold text-dim'}`}
             >
@@ -84,13 +89,7 @@ export default function App() {
       <main className="flex-1 overflow-y-auto">
         {mode === 'beat' && <BeatScreen studio={studio} />}
         {mode === 'text' && <TextScreen studio={studio} />}
-        {mode === 'rec' && (
-          <PlaceholderScreen
-            title="REC"
-            phase={4}
-            items={['Vorzähler & Metronom', 'Teleprompter im Takt', 'Mehrere Takes, Punch-in', 'Adlibs & Doubles', 'Latenz-Kalibrierung']}
-          />
-        )}
+        {mode === 'rec' && <RecScreen studio={studio} />}
         {mode === 'mix' && (
           <PlaceholderScreen
             title="MIX"

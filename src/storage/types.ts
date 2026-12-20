@@ -88,6 +88,48 @@ export interface Lyrics {
   flow: FlowId
 }
 
+/** Gesangs-Spuren: Hauptstimme, Double (gleicher Text nochmal), Adlibs */
+export type VocalLane = 'main' | 'double' | 'adlib'
+
+/**
+ * Ein aufgenommener Take. Alle Zeiten in Sekunden „Songzeit“ = Zeit in der
+ * Beat-ORIGINALDATEI (wie bei der Analyse), damit ein späterer Zuschnitt nichts verschiebt.
+ */
+export interface Take {
+  id: string
+  /** Audio-Datei (WAV, mono) im Speicher */
+  fileId: string
+  lane: VocalLane
+  /** Laufende Nummer pro Spur („TAKE 3“) */
+  no: number
+  createdAt: number
+  /** Songzeit des ersten Samples der Datei (Latenz schon abgezogen) */
+  start: number
+  /** Länge der Datei in Sekunden */
+  duration: number
+  /** Hörbarer Bereich (Songzeit), inkl. erkanntem Auftakt */
+  in: number
+  out: number
+  /** Gewählter Aufnahme-Bereich in Takten (Ende exklusiv); 0/0 ohne Analyse */
+  fromBar: number
+  toBar: number
+  /** Ausgewählt (zu hören) seit; null = nicht ausgewählt. Bei Überschneidung liegt der zuletzt gewählte oben. */
+  usedAt: number | null
+  /** Mini-Wellenform des hörbaren Bereichs, Werte 0..255 */
+  peaks: number[]
+  /** Lauteste Stelle 0..1 (≥ 0,99 = übersteuert) */
+  peak: number
+  /** Bei der Aufnahme abgezogene Latenz in Sekunden (nur zur Info) */
+  latency: number
+}
+
+export interface Recording {
+  v: 1
+  takes: Take[]
+  /** Spuren, die gerade nicht zu hören sind */
+  muted: VocalLane[]
+}
+
 export interface Project {
   id: string
   name: string
@@ -98,6 +140,7 @@ export interface Project {
   beat?: BeatInfo
   analysis?: BeatAnalysis
   lyrics?: Lyrics
+  recording?: Recording
 }
 
 export interface ProjectSummary {

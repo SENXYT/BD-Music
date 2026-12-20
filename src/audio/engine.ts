@@ -40,9 +40,25 @@ export function computePeaks(buffer: AudioBuffer, buckets = 4000): Float32Array 
   return out
 }
 
+/** Eine Gesangs-Spur zum Mitspielen (Ausschnitt aus einem Take). Zeiten = Songzeit. */
+export interface VocalClip {
+  buffer: AudioBuffer
+  /** Songzeit des ersten Samples im Buffer */
+  start: number
+  /** hörbarer Bereich */
+  from: number
+  to: number
+}
+
+/** Vorlauf beim Starten: Beat, Klick, Spuren und Aufnahme beginnen exakt zur gleichen AudioContext-Zeit. */
+const LEAD = 0.04
+/** kurze Blende an Spur-Grenzen gegen Knackser */
+const FADE = 0.006
+
 /**
  * Beat-Wiedergabe über Web Audio. Spielt nur innerhalb des Zuschnitts
- * (`range`), optional in Schleife.
+ * (`range`), optional in Schleife. Dazu: Klick (Metronom) und Vorzähler auf dem
+ * Beat-Raster und die ausgewählten Gesangs-Takes.
  */
 export class BeatPlayer {
   private buffer: AudioBuffer | null = null
@@ -57,10 +73,17 @@ export class BeatPlayer {
   onStateChange?: () => void
   /** Klick (Metronom) auf dem Beat-Raster, zum Prüfen der Analyse */
   clickOn = false
+  /** Vorzähler: bis zu dieser Songzeit klickt es auch ohne KLICK */
+  countInUntil = -Infinity
   private clickGrid: { firstDownbeat: number; period: number; beatsPerBar: number } | null = null
-  private clickTimer = 0
+  private timer = 0
   private clickUntil = 0
   private clickNodes: { o: OscillatorNode; end: number }[] = []
+  private vocals: VocalClip[] = []
+  private vocalNodes = new Set<AudioBufferSourceNode>()
+  private vocalGain: GainNode | null = null
+  /** AudioContext-Zeit, zu der die nächste Schleifenrunde beginnt */
+  private nextPass = 0
 
   load(buffer: AudioBuffer, range?: { start: number; end: number }) {
     this.stopSource()
@@ -73,6 +96,11 @@ export class BeatPlayer {
 
   get duration() {
     return this.buffer?.duration ?? 0
+  }
+
+  /** Zuordnung AudioContext-Zeit ↔ Songzeit der laufenden Wiedergabe (für die Aufnahme). */
+  get clock() {
+    return { ctxTime: this.startCtxTime, songTime: this.startOffset }
   }
 
   get currentTime(): number {
@@ -88,15 +116,20 @@ export class BeatPlayer {
     return Math.min(t, this.range.end)
   }
 
-  async play(from?: number) {
+  /**
+   * Abspielen ab Songzeit `from`. Mit `preRoll` darf `from` vor dem Zuschnitt liegen
+   * (Vorzähler vor dem ersten Takt): bis zum Zuschnitt ist dann nur der Klick zu hören.
+   */
+  async play(from?: number, opts: { preRoll?: boolean } = {}) {
     if (!this.buffer) return
     const ctx = audioContext()
     if (ctx.state === 'suspended') await ctx.resume()
     this.stopSource()
     const { start, end } = this.range
     let offset = from ?? this.pausedAt
-    if (offset < start || offset >= end - 0.01) offset = start
+    if (offset >= end - 0.01 || (offset < start && !opts.preRoll)) offset = start
 
+    const when = ctx.currentTime + LEAD
     const src = ctx.createBufferSource()
     src.buffer = this.buffer
     if (!this.gain) {
@@ -104,26 +137,33 @@ export class BeatPlayer {
       this.gain.connect(ctx.destination)
     }
     src.connect(this.gain)
+    const beatAt = when + Math.max(0, start - offset)
+    const bufOffset = Math.max(offset, start)
     if (this.loop) {
       src.loop = true
       src.loopStart = start
       src.loopEnd = end
-      src.start(0, offset)
+      src.start(beatAt, bufOffset)
     } else {
-      src.start(0, offset, end - offset)
+      src.start(beatAt, bufOffset, end - bufOffset)
     }
     src.onended = () => {
       if (this.src !== src) return
       this.src = null
+      this.stopExtras()
       this.playing = false
       this.pausedAt = this.range.start
       this.onStateChange?.()
     }
     this.src = src
-    this.startCtxTime = ctx.currentTime
+    this.startCtxTime = when
     this.startOffset = offset
     this.playing = true
-    this.startClicks()
+    this.clickUntil = 0
+    this.schedulePass(when, offset, end)
+    this.nextPass = when + (end - offset)
+    this.tick()
+    this.timer = window.setInterval(() => this.tick(), 40)
     this.onStateChange?.()
   }
 
@@ -131,43 +171,85 @@ export class BeatPlayer {
   setClick(on: boolean, grid: { firstDownbeat: number; period: number; beatsPerBar: number } | null) {
     this.clickGrid = grid
     this.clickOn = on && !!grid
-    this.stopClicks()
-    if (this.playing) this.startClicks()
+    this.stopClickNodes()
+    this.clickUntil = 0
+    if (this.playing) this.tick()
     this.onStateChange?.()
   }
 
-  private startClicks() {
-    this.stopClicks()
-    if (!this.clickOn || !this.clickGrid) return
-    this.clickUntil = 0
-    this.scheduleClicks()
-    this.clickTimer = window.setInterval(() => this.scheduleClicks(), 40)
+  /** Gesangs-Spuren setzen. Läuft die Wiedergabe, werden sie sofort neu eingeplant. */
+  setVocals(clips: VocalClip[]) {
+    this.vocals = clips
+    if (!this.playing) return
+    this.stopVocalNodes()
+    const ctx = audioContext()
+    const at = ctx.currentTime + 0.02
+    const song = this.startOffset + (at - this.startCtxTime)
+    const { start, end } = this.range
+    if (this.loop && song >= end && end > start) {
+      // mitten in einer späteren Schleifenrunde
+      this.schedulePass(at, start + ((song - start) % (end - start)), end)
+    } else {
+      this.schedulePass(at, song, end)
+    }
   }
 
-  private stopClicks() {
-    window.clearInterval(this.clickTimer)
-    this.clickTimer = 0
-    for (const { o } of this.clickNodes) {
-      try {
-        o.stop()
-      } catch {
-        /* schon fertig */
-      }
-      o.disconnect()
+  /** Läuft alle 40 ms während der Wiedergabe: Klicks und nächste Schleifenrunde einplanen. */
+  private tick() {
+    if (!this.playing) return
+    const ctx = audioContext()
+    if (this.loop && ctx.currentTime + 0.3 >= this.nextPass) {
+      const { start, end } = this.range
+      this.schedulePass(this.nextPass, start, end)
+      this.nextPass += end - start
     }
-    this.clickNodes = []
+    this.scheduleClicks()
+  }
+
+  /** Gesangs-Clips für einen Durchgang einplanen: Songzeit [a, b) beginnt bei AudioContext-Zeit `at`. */
+  private schedulePass(at: number, a: number, b: number) {
+    if (!this.vocals.length) return
+    const ctx = audioContext()
+    if (!this.vocalGain) {
+      this.vocalGain = ctx.createGain()
+      this.vocalGain.connect(ctx.destination)
+    }
+    for (const c of this.vocals) {
+      const s = Math.max(c.from, a)
+      const e = Math.min(c.to, b, c.start + c.buffer.duration)
+      if (e - s < 0.02) continue
+      const t0 = at + (s - a)
+      const t1 = t0 + (e - s)
+      const node = ctx.createBufferSource()
+      node.buffer = c.buffer
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0, t0)
+      g.gain.linearRampToValueAtTime(1, t0 + FADE)
+      g.gain.setValueAtTime(1, Math.max(t0 + FADE, t1 - FADE))
+      g.gain.linearRampToValueAtTime(0, t1)
+      node.connect(g).connect(this.vocalGain)
+      node.start(t0, s - c.start, e - s)
+      node.onended = () => {
+        this.vocalNodes.delete(node)
+        node.disconnect()
+        g.disconnect()
+      }
+      this.vocalNodes.add(node)
+    }
   }
 
   /** Plant die Klicks der nächsten ~150 ms (Songzeit → AudioContext-Zeit, auch über die Schleife). */
   private scheduleClicks() {
     const g = this.clickGrid
     if (!this.playing || !g) return
+    if (!this.clickOn && !(this.countInUntil > this.startOffset)) return
     const ctx = audioContext()
     const now = ctx.currentTime
     const from = Math.max(now, this.clickUntil)
     const horizon = now + 0.15
     if (from >= horizon) return
     const { start, end } = this.range
+    const floor = Math.min(start, this.startOffset)
     // Songzeit am Fensterbeginn
     let s0 = this.startOffset + (from - this.startCtxTime)
     if (this.loop && s0 >= end && end > start) s0 = start + ((s0 - start) % (end - start))
@@ -185,14 +267,18 @@ export class BeatPlayer {
       const k1 = Math.floor((sb - g.firstDownbeat) / g.period - 1e-9)
       for (let k = k0; k <= k1; k++) {
         const tb = g.firstDownbeat + k * g.period
-        if (tb < start || tb >= end) continue
+        if (tb < floor - 1e-6 || tb < this.startOffset - 1e-6 || tb >= end) continue
+        const countIn = tb < this.countInUntil - 1e-6
+        if (!this.clickOn && !countIn) continue
         const ct = ca + (tb - sa)
         if (ct < from - 1e-6) continue
         const accent = ((k % g.beatsPerBar) + g.beatsPerBar) % g.beatsPerBar === 0
         const o = ctx.createOscillator()
         const env = ctx.createGain()
         o.frequency.value = accent ? 1760 : 1100
-        env.gain.setValueAtTime(accent ? 0.5 : 0.3, ct)
+        // Vorzähler etwas lauter, damit man ihn sicher hört
+        const vol = (accent ? 0.5 : 0.3) * (countIn ? 1.3 : 1)
+        env.gain.setValueAtTime(vol, ct)
         env.gain.exponentialRampToValueAtTime(0.001, ct + 0.05)
         o.connect(env).connect(ctx.destination)
         o.start(ct)
@@ -205,7 +291,7 @@ export class BeatPlayer {
 
   pause() {
     if (!this.playing) return
-    this.pausedAt = this.currentTime
+    this.pausedAt = Math.max(this.range.start, this.currentTime)
     this.stopSource()
     this.playing = false
     this.onStateChange?.()
@@ -247,8 +333,41 @@ export class BeatPlayer {
     this.playing = false
   }
 
+  private stopClickNodes() {
+    for (const { o } of this.clickNodes) {
+      try {
+        o.stop()
+      } catch {
+        /* schon fertig */
+      }
+      o.disconnect()
+    }
+    this.clickNodes = []
+  }
+
+  private stopVocalNodes() {
+    for (const n of this.vocalNodes) {
+      n.onended = null
+      try {
+        n.stop()
+      } catch {
+        /* schon fertig */
+      }
+      n.disconnect()
+    }
+    this.vocalNodes.clear()
+  }
+
+  /** Klick, Spuren und Zeitgeber stoppen (Beat läuft ggf. weiter). */
+  private stopExtras() {
+    window.clearInterval(this.timer)
+    this.timer = 0
+    this.stopClickNodes()
+    this.stopVocalNodes()
+  }
+
   private stopSource() {
-    this.stopClicks()
+    this.stopExtras()
     if (this.src) {
       const s = this.src
       this.src = null

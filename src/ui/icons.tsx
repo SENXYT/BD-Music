@@ -108,3 +108,18 @@ export const IconFollow = (p: P) => (
     <path d="M3 12h3l2-2 2 2h11" />
   </Svg>
 )
+export const IconRec = (p: P) => (
+  <Svg {...p} stroke="none">
+    <circle cx="12" cy="12" r="7" fill="currentColor" />
+  </Svg>
+)
+export const IconStop = (p: P) => (
+  <Svg {...p} stroke="none">
+    <path d="M6 6h12v12H6z" fill="currentColor" />
+  </Svg>
+)
+export const IconMic = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 4h6v10H9zM6 11v2a6 6 0 0 0 12 0v-2M12 19v2" />
+  </Svg>
+)

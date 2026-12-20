@@ -3,7 +3,7 @@
 Deine private App zum Songs-Bauen: Beat laden, analysieren, Text im Takt schreiben, aufnehmen, mixen und exportieren.
 Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein Server, deine Daten bleiben auf dem Gerät.
 
-## Stand: Phase 3 von 7
+## Stand: Phase 4 von 7
 
 | Funktion | Status |
 |---|---|
@@ -17,7 +17,8 @@ Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein S
 | Struktur (Intro / Part / Hook / Outro), Einstieg, Silben pro Takt | fertig, bitte testen |
 | Korrekturen: Tempo ½× / 2×, Takt 1 früher/später, 4/4 ↔ 3/4, Klick zum Prüfen | fertig |
 | Text schreiben im Takt-Raster (eine Zeile = ein Takt), Silbenzähler, Hook-Baustein | fertig, bitte testen |
-| Aufnahme, Mix, Export | Phasen 4–6 |
+| Aufnahme mit Teleprompter, Vorzähler, Takes, Punch-in, 3 Spuren (Haupt/Double/Adlib) | fertig, bitte testen |
+| Mix, Export | Phasen 5–6 |
 
 ## App aufs Handy (Android)
 
@@ -73,6 +74,24 @@ Damit sich neue Versionen als **Update** installieren lassen (ohne Datenverlust)
 9. Unten: **TEXT KOPIEREN** (ganzer Song mit Überschriften, z.B. für WhatsApp oder Notizen).
 
 Der Text wird automatisch gespeichert. Der Silbenzähler ist eine Schätzung (für deutsche Texte gebaut, häufige englische Wörter wie „yeah“, „life“, „baby“ kennt er).
+
+## Aufnehmen (REC-Modus)
+
+**Vorher einmal:** Im REC-Modus unten **EINRICHTUNG** öffnen → Kopfhörer abziehen, Lautstärke mittel bis laut, leise sein → **LATENZ MESSEN**. Dann liegen deine Takes genau auf dem Beat.
+
+1. **Kopfhörer aufsetzen** (am besten mit Kabel). Sonst nimmt das Mikro den Beat mit auf.
+2. **SPUR** wählen: **HAUPT** (deine Stimme), **DOUBLE** (dieselben Zeilen nochmal, klingt fetter) oder **ADLIB** (Einwürfe). Die rote Spur wird aufgenommen.
+3. **BEREICH** wählen: z.B. **PART 1**, **HOOK 1** oder **GANZER SONG**. Mit **VON TAKT / BIS TAKT** kannst du einzelne Takte wählen (Punch-in: nur die Stelle neu aufnehmen, die nicht gut war).
+4. **REC** drücken. Beim ersten Mal fragt Android nach dem Mikrofon → **Zulassen**.
+5. Ein Takt **Vorzähler** (1 2 3 4), dann zeigt der **Teleprompter** deine aktuelle Zeile groß, die nächste darunter. Die Aufnahme stoppt am Ende des Bereichs von selbst (oder mit **STOP**).
+6. Der neue Take ist gleich **AKTIV** (zu hören). Unter **TAKES** kannst du jeden Take **ANHÖREN** und mit **NEHMEN** einen anderen auswählen. Bei Überschneidung gilt der zuletzt gewählte.
+7. **HÖREN / STUMM** unter jeder Spur schaltet sie zum Anhören an oder aus.
+
+Tipps:
+- Setzt du kurz vor dem Takt ein (Auftakt), wird das automatisch mitgenommen.
+- Klingt ein Take zu spät/zu früh: beim Take auf **▾** → **−10 MS / +10 MS**. Für alle neuen Takes: in der Einrichtung die Latenz mit **−5 / +5** anpassen.
+- **Bluetooth-Kopfhörer** verzögern stark, dort klappt das Messen nicht. Latenz dann von Hand einstellen (oft 150–250 ms) oder Kabel-Kopfhörer nehmen.
+- Pegel-Anzeige: grün ist gut, orange laut, rot = übersteuert (etwas weiter weg vom Mikro).
 
 ## Im Browser am PC ausprobieren (optional)
 
