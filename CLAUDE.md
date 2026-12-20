@@ -19,18 +19,25 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 ### On-device-Umsetzung (geplant)
 | Funktion | Umsetzung | Risiko |
 |---|---|---|
-| YouTube/Video-Link | Eigenes Capacitor-Plugin (Kotlin) mit `youtubedl-android` (enthält yt-dlp + Python + ffmpeg) | Nur in der APK, nicht im Browser. APK wird ~30–60 MB größer. yt-dlp muss ab und zu aktualisiert werden (Plugin kann das selbst). |
+| YouTube/Video-Link | Eigenes Capacitor-Plugin (Java) `LinkImportPlugin` mit `youtubedl-android` 0.18.1 (enthält yt-dlp + Python + ffmpeg) | Nur in der APK, nicht im Browser. APK ist dadurch ~107 MB (arm64 + armv7). yt-dlp kann in den Einstellungen aktualisiert werden. |
 | Datei-Import mp3/wav/m4a | WebView `decodeAudioData`, Originaldatei wird gespeichert (kein WAV-Umwandeln nötig) | gering |
 | Zuschneiden | Nicht-destruktiv: Start/Ende als Projektdaten | gering |
 | Beat-Analyse | TypeScript/WASM im Web Worker (Onset/Tempo, Chroma-Tonart, Novelty-Struktur) | Genauigkeit testen |
 | Vocal-Trennung | Demucs/htdemucs als ONNX-Modell im Worker (onnxruntime-web) | Langsam auf dem Handy (mehrere Minuten pro Song), großer Download/Model (~80 MB) |
 
 ### Build ohne Programmierkenntnisse
-- APK wird automatisch über **GitHub Actions** gebaut (in diesem Container gibt es kein Android-SDK; `dl.google.com` ist gesperrt). Nutzer lädt die APK aus GitHub herunter.
+- APK wird automatisch über **GitHub Actions** gebaut und als Release `apk-latest` veröffentlicht. Nutzer lädt die APK auf dem Handy herunter.
+
+### Lokaler Android-Build in der Claude-Sitzung (Anleitung für Claude)
+- Umgebung „bd-music“ erlaubt `dl.google.com` (Android-SDK). SDK nach `/opt/android-sdk` installieren (cmdline-tools → `sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"`).
+- **Node 24 nötig** (Capacitor-CLI 9): Tarball von nodejs.org nach `/opt/node24`, dann `export PATH=/opt/node24/bin:$PATH`.
+- Maven Central liefert oft 429 → lokal Init-Skript `~/.gradle/init.d/central-mirror.gradle`, das auf `https://maven-central.storage-download.googleapis.com/maven2/` umleitet (nicht ins Repo).
+- Signieren lokal: `SONGSTUDIO_KS_PASS` = Zeile 5 aus `SIGNING-KEY-PRIVAT.txt`, Keystore `android/app/songstudio.keystore` (beides nicht im Repo; Backup im Scratchpad, geht mit der Sitzung verloren).
+- Build: `npm run build && npx cap sync android && cd android && ./gradlew assembleDebug`
 
 ## Tech-Stack
 - React 19 + Vite + TypeScript + Tailwind v4, mobil-first
-- Capacitor 9 (Android)
+- Capacitor 9 (Android, AGP 9.4, Gradle 9.8, compileSdk 37, minSdk 26), Node ≥ 24
 - Schriften lokal über `@fontsource` (offline-fähig): Barlow Condensed (UI) + IBM Plex Mono (Zahlen)
 - App liegt im Repo-Wurzelordner (`package.json`, `src/`, `android/`)
 
@@ -56,9 +63,9 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - [x] Datei-Import, Wellenform, Wiedergabe, Loop, Zuschneiden (Griffe + Tasten), Zeitanzeige
 - [x] Projektliste (neu, öffnen, umbenennen, löschen), Einstellungen mit Speicheranzeige
 - [x] Capacitor Android + Workflow `.github/workflows/android-apk.yml` (Release `apk-latest`)
-- [x] Link-Import-Plugin `LinkImportPlugin.java` (youtubedl-android 0.18.1) – **noch nie kompiliert/getestet**
+- [x] Link-Import-Plugin `LinkImportPlugin.java` (youtubedl-android 0.18.1) – kompiliert, **auf Gerät noch ungetestet**
 - [x] README Start-Anleitung
-- [ ] Android-Build lokal prüfen (braucht Host `dl.google.com` für das Android-SDK)
+- [x] Android-Build lokal geprüft: APK baut, signiert mit eigenem Schlüssel (SHA-256 c3d651fe…), ~107 MB
 - [ ] Nutzer legt Secrets `ANDROID_KEYSTORE_B64` + `ANDROID_KEYSTORE_PASSWORD` an
 - [ ] Erster CI-Build grün + Test auf echtem Handy durch Nutzer
 
@@ -83,8 +90,11 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 
 ## Bekannte Bugs / Einschränkungen
 - Link-Import geht nur in der Android-App (Browser kann YouTube nicht laden).
-- Kein Zugriff auf GitHub-Actions-Logs aus der Claude-Umgebung (Proxy sperrt `/actions`); Check-Runs sind lesbar.
+- Kein Zugriff auf GitHub-Actions-Logs aus der Claude-Umgebung (Proxy sperrt `/actions`); Check-Runs (Status) sind lesbar → Fehler lieber lokal nachbauen.
+- Release-Build hat `minifyEnabled true` → vor Nutzung ProGuard-Regeln für youtubedl-android/Jackson ergänzen (aktuell nur Debug-Build im Einsatz).
+- Kein Emulator in der Sitzung: SQLite-Speicher und Link-Import sind nur kompiliert, nicht ausgeführt.
 - Tempo-Regler und „Vocals entfernen“ sind sichtbar, aber deaktiviert (Phase 6).
 
 ## Offene Fragen an den Nutzer
-- (keine offen)
+- Repo ist öffentlich – soll es privat werden? (empfohlen für private App)
+- Bitte APK auf dem Handy testen: Datei-Import, YouTube-Link, Neustart der App (bleibt das Projekt?)
