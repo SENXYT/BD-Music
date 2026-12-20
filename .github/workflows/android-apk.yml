@@ -40,17 +40,31 @@ jobs:
       - name: Signatur-Schlüssel aus Secret holen
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > android/app/songstudio.keystore
-          else
+          if [ -z "$KS_B64" ]; then
             echo "::warning::Secret ANDROID_KEYSTORE_B64 fehlt – APK lässt sich nicht als Update installieren."
+            exit 0
           fi
+          # Leerzeichen/Zeilenumbrüche vom Kopieren auf dem Handy entfernen
+          CLEAN=$(printf '%s' "$KS_B64" | tr -d ' \t\r\n')
+          if ! printf '%s' "$CLEAN" | base64 -d > android/app/songstudio.keystore 2>/dev/null; then
+            BAD=$(printf '%s' "$CLEAN" | tr -d 'A-Za-z0-9+/=' | wc -c)
+            echo "::error::ANDROID_KEYSTORE_B64 ist kein gültiges Base64 (Länge ${#CLEAN}, erwartet 3520; ungültige Zeichen: $BAD). Bitte den Wert neu kopieren."
+            exit 1
+          fi
+          SIZE=$(stat -c %s android/app/songstudio.keystore)
+          PASS=$(printf '%s' "$KS_PASS" | tr -d ' \t\r\n')
+          echo "::add-mask::$PASS"
+          if ! keytool -list -keystore android/app/songstudio.keystore -storepass "$PASS" -alias songstudio > /dev/null 2>&1; then
+            echo "::error::Schlüssel lässt sich nicht öffnen (Datei ${SIZE} Bytes, erwartet 2640; Passwort-Länge ${#PASS}, erwartet 24). Passwort oder Schlüssel neu kopieren."
+            exit 1
+          fi
+          echo "SONGSTUDIO_KS_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "::notice::Signatur-Schlüssel OK (${SIZE} Bytes)."
 
       - name: APK bauen
         working-directory: android
-        env:
-          SONGSTUDIO_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace \
