@@ -67,7 +67,9 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - [x] README Start-Anleitung
 - [x] Android-Build lokal geprüft: APK baut, signiert mit eigenem Schlüssel (SHA-256 c3d651fe…), ~107 MB
 - [ ] Nutzer legt Secrets `ANDROID_KEYSTORE_B64` + `ANDROID_KEYSTORE_PASSWORD` an
-- [ ] Erster CI-Build grün + Test auf echtem Handy durch Nutzer
+- [x] Erster CI-Build grün (Release `apk-latest` vorhanden, noch ohne Secrets → Debug-Schlüssel)
+- [x] App-Icon + dunkler Splash (`assets/`, erzeugt mit `npx @capacitor/assets generate --android`)
+- [ ] Test auf echtem Handy durch Nutzer
 
 ## Dateien / Aufbau
 - `src/storage/` Speicher-Schicht (`types.ts` Schnittstelle, `webBackend.ts`, `nativeBackend.ts`, `index.ts` wählt aus)
