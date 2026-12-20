@@ -45,7 +45,7 @@ Damit sich neue Versionen als **Update** installieren lassen (ohne Datenverlust)
 
 Nur nötig, wenn du am Computer testen willst. Der Link-Import funktioniert im Browser nicht, nur in der App.
 
-1. Installiere **Node.js** (Version 22 oder neuer) von https://nodejs.org (einfach „LTS“ herunterladen und durchklicken).
+1. Installiere **Node.js** (Version 24 oder neuer) von https://nodejs.org (einfach „LTS“ herunterladen und durchklicken).
 2. Lade das Projekt herunter: Auf GitHub **Code → Download ZIP**, dann entpacken.
 3. Öffne im entpackten Ordner ein Terminal:
    - Windows: im Ordner oben in die Adresszeile `cmd` tippen und Enter drücken

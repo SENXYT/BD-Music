@@ -5,13 +5,19 @@ def songStudioKeyPass = System.getenv('SONGSTUDIO_KS_PASS') ?: (project.findProp
 def hasSongStudioKey = songStudioKeyFile.exists() && songStudioKeyPass
 if (!hasSongStudioKey) logger.warn('Song-Studio: kein Signatur-Schlüssel – APK wird mit zufälligem Debug-Schlüssel signiert.')
 
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
 android {
     namespace = "de.songstudio.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "de.songstudio.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
         // Versionsnummer kommt beim automatischen Build aus GitHub Actions
         versionCode((project.findProperty('appVersionCode') ?: '1') as Integer)
         versionName(project.findProperty('appVersionName') ?: '0.1.0')
@@ -39,8 +45,8 @@ android {
         }
     }
     // youtubedl-android entpackt Python/ffmpeg aus den nativen Bibliotheken
-    packagingOptions {
-        jniLibs { useLegacyPackaging true }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
     buildTypes {
         debug {
@@ -48,15 +54,9 @@ android {
         }
         release {
             if (hasSongStudioKey) signingConfig signingConfigs.songstudio
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-    }
-}
-
-repositories {
-    flatDir{
-        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
     }
 }
 
@@ -66,13 +66,12 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    testImplementation "junit:junit:$junitVersion"
-    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
-    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
-    implementation project(':capacitor-cordova-android-plugins')
     // YouTube-/Video-Link-Import direkt auf dem Handy (yt-dlp + ffmpeg)
     implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
     implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }
 
 apply from: 'capacitor.build.gradle'

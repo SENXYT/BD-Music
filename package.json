@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^9.0.0",
+    "@capacitor/android": "^9.2.0",
     "@capacitor/core": "^9.2.0",
     "@capacitor/filesystem": "^9.0.0",
     "@fontsource/barlow-condensed": "^5.3.1",
@@ -19,11 +20,10 @@
     "fflate": "^0.8.4",
     "idb": "^8.0.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "@capacitor/android": "^9.2.0"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.7.1",
+    "@capacitor/cli": "^9.2.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
@@ -32,5 +32,8 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
