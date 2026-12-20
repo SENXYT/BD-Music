@@ -44,8 +44,8 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 ## Phasen (aktualisiert für local-first)
 | # | Inhalt | Status |
 |---|--------|--------|
-| 1 | Setup, Speicher-Schicht, Datei-Upload, Wiedergabe, Wellenform, Zuschneiden, Projekte; Android-Gerüst + automatischer APK-Build; Link-Import on-device | **in Arbeit** |
-| 2 | Beat-Analyse on-device + Anzeige (Takte, Abschnitte, Einstieg, Silben) | offen |
+| 1 | Setup, Speicher-Schicht, Datei-Upload, Wiedergabe, Wellenform, Zuschneiden, Projekte; Android-Gerüst + automatischer APK-Build; Link-Import on-device | **fertig** (Nutzer: YouTube-Download klappt auf dem Handy) |
+| 2 | Beat-Analyse on-device + Anzeige (Takte, Abschnitte, Einstieg, Silben) | **in Arbeit** |
 | 3 | Text-Editor mit Takt-Raster und Silbenzähler | offen |
 | 4 | Aufnahme mit Teleprompter und Takes | offen |
 | 5 | Mix & Master | offen |
@@ -55,7 +55,18 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 ## Aktueller Stand
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`, Modus-Schalter oben (BEAT/TEXT/REC/MIX/EXP).
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
-- Phase 1 wird umgesetzt (siehe Abschnitt „Fortschritt Phase 1“).
+- Phase 1 fertig. Phase 2 (Analyse) in Arbeit.
+
+## Plan Phase 2 (Beat-Analyse)
+- Eigene DSP in TypeScript (`src/analysis/`), läuft im Web Worker, keine externe Bibliothek. Testbar in Node mit synthetischen Beats (`scripts/`).
+- Ablauf: getrimmter Bereich → OfflineAudioContext Mono 22050 Hz → Worker: STFT (2048/512) → Mel-Onset-Hüllkurve, Tieftonbereich, Chroma.
+- Tempo: Autokorrelation + Prior (um ~100 BPM) → starres Beat-Raster per Feinsuche (Periode + Phase); BPM auf ganze Zahl einrasten wenn nah.
+- Downbeat (Takt 1): Kick/Tiefton, Akkordwechsel (Chroma-Neuheit), Energiesprünge, Backbeat. Taktart 4/4 (3/4 nur wenn deutlich).
+- Tonart: Chroma-Summe × Krumhansl-Profile.
+- Struktur: Takt-Merkmale (Energie, Tief/Hoch, Onset, Chroma) → Neuheitskurve → Grenzen (auf 4er-Raster gezogen) → Labels Intro/Part/Hook/Outro per Energie + Wiederholung.
+- Einstieg = erster Takt nach dem Intro. Silben/Takt = Rate (3,2 / 4,8 / 6,6 Silben pro Sekunde) × Taktlänge.
+- Korrekturen in der App: BPM ½×/2×, Takt 1 um einen Schlag verschieben, Taktart 4/4↔3/4.
+- Ergebnis im Projekt als kompaktes Raster gespeichert (bpm, beatPeriod, firstDownbeat, beatsPerBar, barCount, key, sections, entryBar) + Zuschnitt-Schnappschuss (veraltet, wenn Zuschnitt geändert).
 
 ## Fortschritt Phase 1
 - [x] Projekt-Gerüst (Vite/React/TS/Tailwind, Fonts, Design-Tokens), im Browser getestet (Playwright)
