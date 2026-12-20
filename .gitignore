@@ -26,4 +26,4 @@ dist-ssr
 # Signatur-Schlüssel nie ins Repo
 *.keystore
 *.jks
-SIGNING-KEY-PRIVAT.txt
+SIGNING-KEY-*.txt
