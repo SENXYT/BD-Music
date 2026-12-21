@@ -108,8 +108,8 @@ export function Fader(props: {
   const left = Math.min(p, c)
   const width = Math.abs(p - c)
   return (
-    <div className={`grid grid-cols-[92px_1fr_70px] items-center gap-2 ${disabled ? 'opacity-40' : ''}`}>
-      <span className="text-[13px] font-bold leading-tight tracking-[0.08em] text-dim">{label}</span>
+    <div className={`grid ${label ? 'grid-cols-[92px_1fr_70px]' : 'grid-cols-[1fr_56px]'} items-center gap-2 ${disabled ? 'opacity-40' : ''}`}>
+      {label && <span className="text-[13px] font-bold leading-tight tracking-[0.08em] text-dim">{label}</span>}
       <div className="relative h-11">
         <div className="pointer-events-none absolute left-[9px] right-[9px] top-1/2 h-[4px] -translate-y-1/2 rounded-[1px] bg-line2">
           <div className="absolute top-0 h-full bg-sig" style={{ left: `${left}%`, width: `${width}%` }} />

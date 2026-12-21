@@ -213,7 +213,7 @@ export function MixScreen({ studio }: { studio: Studio }) {
             const n = isBeat ? 0 : takeCount(ch)
             const active = sel === ch
             return (
-              <div key={ch} className={`grid grid-cols-[86px_1fr_56px] items-center gap-2 border-b border-line py-[3px] ${active ? 'bg-sigbg' : ''}`}>
+              <div key={ch} className={`grid grid-cols-[78px_1fr_52px] items-center gap-2 border-b border-line py-[3px] ${active ? 'bg-sigbg' : ''}`}>
                 <button
                   type="button"
                   aria-pressed={active}
