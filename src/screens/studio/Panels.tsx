@@ -512,7 +512,30 @@ export function RegionPanel({ studio, rec, analysis }: { studio: Studio; rec: Re
           />
         </div>
       )}
+      <SectionsFold studio={studio} analysis={analysis} />
     </Box>
+  )
+}
+
+/** Aufklappbar: alle Abschnitte bearbeiten, löschen, selbst einteilen */
+function SectionsFold({ studio, analysis }: { studio: Studio; analysis: BeatAnalysis }) {
+  const [open, setOpen] = useState(false)
+  const manual = !!analysis.manualSections?.length
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 items-center justify-between border-b border-line2 text-left"
+      >
+        <span className="text-[15px] font-extrabold tracking-[0.1em]">ALLE ABSCHNITTE</span>
+        <span className="font-mono text-[11px] text-mute">
+          {analysis.sections.length} · {manual ? 'SELBST EINGETEILT' : 'AUTOMATISCH'} {open ? '▴' : '▾'}
+        </span>
+      </button>
+      {open && <SectionEditor studio={studio} analysis={analysis} />}
+    </div>
   )
 }
 
@@ -596,6 +619,8 @@ export function HomePanel({ studio, rec, analysis }: { studio: Studio; rec: Reco
       )}
 
       <MicRow rec={rec} />
+
+      {analysis && <SectionsFold studio={studio} analysis={analysis} />}
 
       <div className="flex flex-col gap-2">
         <button

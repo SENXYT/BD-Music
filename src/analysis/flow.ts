@@ -36,6 +36,14 @@ export function syllablesPerBar(a: BeatAnalysis) {
   return FLOW_RATES.map((r) => ({ ...r, count: Math.round(r.rate * s) }))
 }
 
+/** Version der Abschnitts-Erkennung (2 = Phrasen-Raster, `structure.ts`). Ältere Analysen werden einmal neu erkannt. */
+export const STRUCTURE_VERSION = 2
+
+/** Abschnitte stammen aus einer älteren Erkennung und sind nicht selbst eingeteilt → neu erkennen lohnt */
+export function oldStructure(a: BeatAnalysis, beat: BeatInfo | undefined): boolean {
+  return !a.manualSections?.length && !isStale(a, beat) && (a.structure ?? 1) < STRUCTURE_VERSION
+}
+
 /** Analyse passt nicht mehr zum Beat (anderer Beat oder Zuschnitt geändert). */
 export function isStale(a: BeatAnalysis, beat: BeatInfo | undefined): boolean {
   if (!beat || beat.fileId !== a.fileId) return true

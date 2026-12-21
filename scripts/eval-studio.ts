@@ -1,10 +1,22 @@
 /**
  * Prüfstand für das Studio: npx tsx scripts/eval-studio.ts
- * - Abschnitte selbst einteilen (Grenze verschieben, teilen, zusammenlegen, bleibt bei Raster-Korrektur)
+ * - Abschnitte selbst einteilen (Grenze verschieben, teilen, zusammenlegen, löschen, Bauplan, bleibt bei Raster-Korrektur)
  * - Klatscher finden (Beat auf anderem Gerät) und Take auf den Taktanfang legen
  * - Spuren: alte Projekte, neue Spur, Stumm/Solo (auch Beat)
  */
-import { applyManual, mergeNext, moveBoundary, setKind, splitAt, withSections } from '../src/analysis/sections'
+import {
+  applyManual,
+  buildSections,
+  clearSections,
+  guessPlan,
+  insertAt,
+  mergeNext,
+  moveBoundary,
+  removeAt,
+  setKind,
+  splitAt,
+  withSections,
+} from '../src/analysis/sections'
 import { scheduleClipGain, type VocalClip } from '../src/audio/engine'
 import { clapShift, findClap } from '../src/recording/clap'
 import { findOnsets } from '../src/recording/latency'
@@ -64,6 +76,31 @@ check('Einteilung bleibt bei 2× an derselben Stelle', hook?.startBar === 33 && 
 check('… und reicht bis zum Ende', re.sections[re.sections.length - 1].endBar === 81, kinds(re.sections))
 const shifted = applyManual({ ...base, firstDownbeat: base.firstDownbeat + base.beatPeriod }, own.manualSections)
 check('Takt 1 um einen Schlag verschoben: gleiche Takte', shifted.sections.find((x) => x.kind === 'hook')?.startBar === 17, kinds(shifted.sections))
+
+// Löschen, alle löschen, neu einfügen, Schnell einteilen
+a = withSections(base, removeAt(base.sections, 2))
+check('Hook löschen → Takte gehen an Part 1', a.sections.length === 3 && a.sections[1].endBar === 29 && a.sections[2].label === 'PART 2', kinds(a.sections))
+a = withSections(base, removeAt(base.sections, 0))
+check('Intro löschen → Part 1 ab Takt 1, Einstieg 1', a.sections[0].kind === 'part' && a.sections[0].startBar === 1 && a.entryBar === 1, kinds(a.sections))
+check('letzten Abschnitt nicht löschbar', removeAt(clearSections(40), 0).length === 1)
+a = withSections(base, clearSections(40))
+check('Alle löschen → ein Part über alles', a.sections.length === 1 && a.sections[0].endBar === 41 && a.manualSections?.length === 1, kinds(a.sections))
+a = withSections(a, insertAt(insertAt(a.sections, 9, 'hook'), 17, 'part'))
+check('danach Hook ab 9, Part ab 17', kinds(a.sections) === 'PART 1:1-8 HOOK:9-16 PART 2:17-40', kinds(a.sections))
+a = withSections(a, insertAt(a.sections, 9, 'bridge'))
+check('Einfügen am Anfang eines Abschnitts ändert nur die Art', kinds(a.sections) === 'PART 1:1-8 BRIDGE:9-16 PART 2:17-40', kinds(a.sections))
+let q = buildSections(64, { intro: 4, first: 'hook', part: 16, hook: 8, outro: 0 })
+check('Bauplan Intro 4, Hook zuerst', kinds(q) === 'INTRO:1-4 HOOK:5-12 PART 1:13-28 HOOK:29-36 PART 2:37-52 HOOK:53-60 OUTRO:61-64', kinds(q))
+q = buildSections(70, { intro: 8, first: 'part', part: 16, hook: 8, outro: 4 })
+check('Bauplan mit Outro 4, Rest gekürzt', kinds(q) === 'INTRO:1-8 PART 1:9-24 HOOK:25-32 PART 2:33-48 HOOK:49-56 PART 3:57-66 OUTRO:67-70', kinds(q))
+q = buildSections(34, { intro: 0, first: 'part', part: 16, hook: 8, outro: 0 })
+check('Bauplan ohne Intro, Rest ab halber Länge', kinds(q) === 'PART 1:1-16 HOOK:17-24 PART 2:25-34', kinds(q))
+q = buildSections(30, { intro: 0, first: 'part', part: 16, hook: 8, outro: 0 })
+check('kurzer Rest wird Outro', kinds(q) === 'PART 1:1-16 HOOK:17-24 OUTRO:25-30', kinds(q))
+q = buildSections(3, { intro: 4, first: 'part', part: 16, hook: 8, outro: 8 })
+check('Bauplan bei sehr kurzem Beat: ein Part', kinds(q) === 'PART 1:1-3', kinds(q))
+const g = guessPlan(buildSections(64, { intro: 8, first: 'hook', part: 12, hook: 4, outro: 0 }))
+check('Bauplan aus Einteilung erraten', g.intro === 8 && g.first === 'hook' && g.part === 12 && g.hook === 4, JSON.stringify(g))
 
 // ---- Klatscher
 const sr = 48000

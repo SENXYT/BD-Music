@@ -5,6 +5,7 @@
 import type { AnalysisOverrides, BeatAnalysis } from '../storage/types'
 import type { RawAnalysis } from './analyze'
 import type { WorkerRequest, WorkerResponse } from './worker'
+import { STRUCTURE_VERSION } from './flow'
 
 const SR = 22050
 
@@ -78,6 +79,7 @@ function toStored(r: RawAnalysis, job: AnalysisJob, overrides: AnalysisOverrides
     trimStart: job.trimStart,
     trimEnd: job.trimEnd,
     analyzedAt: Date.now(),
+    structure: STRUCTURE_VERSION,
     bpm: r.bpm,
     detectedBpm: r.detectedBpm,
     beatPeriod: r.beatPeriod,

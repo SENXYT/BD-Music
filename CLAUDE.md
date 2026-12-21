@@ -32,7 +32,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Umgebung „bd-music“ erlaubt `dl.google.com` (Android-SDK). SDK nach `/opt/android-sdk` installieren (cmdline-tools → `sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"`).
 - **Node 24 nötig** (Capacitor-CLI 9): Tarball von nodejs.org nach `/opt/node24`, dann `export PATH=/opt/node24/bin:$PATH`.
 - Maven Central liefert oft 429 → lokal Init-Skript `~/.gradle/init.d/central-mirror.gradle`, das auf `https://maven-central.storage-download.googleapis.com/maven2/` umleitet (nicht ins Repo). Inhalt: `beforeSettings` + `allprojects` → bei jedem `MavenArtifactRepository` mit `repo.maven.apache.org` die URL auf den Spiegel setzen (`repositories.all { … }`).
-- Prüfstände: `npx tsx scripts/eval-{syllables,takes,mix,rhymes,studio}.ts`, `eval-analysis.ts <ordner>` (Testbeats per `gen_test_beats.py`), `eval-separate.ts` (braucht Modell + Testdaten, siehe Kopf der Datei). Playwright: System-`node` benutzen (dort ist `playwright` global), App über `npx vite preview` (Port 4173).
+- Prüfstände: `npx tsx scripts/eval-{syllables,takes,mix,rhymes,studio}.ts`, `eval-analysis.ts <ordner>`, (Testbeats per `gen_test_beats.py`), `eval-structure.ts <ordner>` (Beats per `gen_real_beats.py`), `eval-separate.ts` (braucht Modell + Testdaten, siehe Kopf der Datei). Playwright: System-`node` benutzen (dort ist `playwright` global), App über `npx vite preview` (Port 4173).
 - Signieren lokal: `SONGSTUDIO_KS_PASS` = Zeile 5 aus `SIGNING-KEY-PRIVAT.txt`, Keystore `android/app/songstudio.keystore` (beides nicht im Repo; Backup im Scratchpad, geht mit der Sitzung verloren).
 - Build: `npm run build && npx cap sync android && cd android && ./gradlew assembleDebug`
 
@@ -53,13 +53,15 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | 6 | Vocal-Trennung, Export (Song/Spuren, Musik-Ordner), ZIP-Projekt-Export/-Import, Speicherverwaltung, Reime, Loop/Tempo | **gebaut, wartet auf Nutzer-Test** |
 | 7 | Share-Target, Feinschliff, Installationsanleitung APK | **gebaut, wartet auf Nutzer-Test** |
 | 8 | Umbau „Studio“ (Spuren-Ansicht wie BandLab/GarageBand), Abschnitte selbst einteilen, Stumm/Solo, Beat auf anderem Handy | **gebaut, wartet auf Nutzer-Test** |
-| 9 | Bluetooth-Aufnahme (nativ, Musik-Modus) + Mitklatschen, Rückgängig/Wiederholen, Take teilen, Blenden, Klick-Lautstärke | **gebaut, wartet auf Nutzer-Test** |
+| 9 | Bluetooth-Aufnahme (nativ, Musik-Modus) + Mitklatschen, Rückgängig/Wiederholen, Take teilen, Blenden, Klick-Lautstärke | **gebaut, Nutzer: „das meiste funktioniert gut“** |
+| 10 | Abschnitts-Erkennung neu + Abschnitte löschen/selbst einteilen | **gebaut, wartet auf Nutzer-Test** |
 
 ## Aktueller Stand
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`. Seit Umbau 21.12.2026: Reiter STUDIO/TEXT/MIX/BEAT/EXPORT + feste Transport-Leiste unten.
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
 - Phase 1 fertig. Phasen 2–7 gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Fehler beheben).
 - 21.12.2026: Umbau „Studio“ (siehe eigener Abschnitt unten) gebaut, vom Nutzer freigegeben und in `main`.
+- 21.12.2026 (später): Nutzer „das meiste funktioniert gut“, aber Abschnitte falsch + nicht löschbar → siehe „Abschnitte: neue Erkennung“.
 - 21.12.2026: Nutzer nutzt **Bluetooth**, „der Beat klingt sehr komisch“ (= Telefon-Modus/SCO). Nutzer wollte alle wichtigen Funktionen direkt
   → Phase 9 (siehe „Phase 9“ unten) gebaut und in `main` übernommen (Nutzer: „übernimm es alles in main“).
 - Alle Phasen 1–7 sind in `main` (21.12.2026 übernommen, alte `claude/*`-Branches sind vollständig enthalten und können gelöscht werden). Nutzer wollte „alle restlichen Phasen auf einmal“ (21.12.2026) → Design-Entscheidungen ohne Rückfrage getroffen, siehe „Entscheidungen Phase 5–7“; auf Wunsch ändern.
@@ -137,6 +139,26 @@ auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mis
   (nur von CI kompiliert), ob `getOutputTimestamp` in der WebView die BT-Verzögerung schon enthält (dann misst Mitklatschen ~0 ms).
 - Falls das Plugin auf einem Gerät nicht geht: Fallback wäre WebView-Mikro (`Mic` ohne `nat`); dafür müsste man `nativeRecorderAvailable`
   per Einstellung abschaltbar machen (noch nicht gebaut).
+
+## Abschnitte: neue Erkennung + Löschen/Selbst einteilen (21.12.2026)
+Nutzer: „6, 7 Parts, ich kann nichts löschen“ → Erkennung neu + Bedienung zum Löschen/Einteilen.
+- Erkennung `src/analysis/structure.ts` (`detectSections`, ersetzt den alten Block in analyze.ts): Takt-Merkmale in festen Einheiten
+  (8 Mel-Bänder `Features.bandsDb` dB/3, Onset-Raten log2, Chroma) → 4-Takt-Phrasen → DP-Segmentierung je Phase (λ aus Rauschen,
+  Strafe für 1-Phrasen-Stücke) → Feinlage ±2 Takte Takt für Takt (nur Takte gleicher Lage im 4er vergleichen) → Phase mit kleinsten
+  Kosten → Ränder < 4 Takte einmischen → Beschriftung: leise am Rand = Intro/Outro, leise Mitte ≤ 8 = Bridge, Rest 2 Gruppen
+  (Average-Linkage), Hook = intensivere Gruppe (bei kleinem Unterschied: kürzere Läufe), Einzelgänger → Bridge/Intro/Outro/Part.
+- Prüfstand: `python3 scripts/gen_real_beats.py <ordner> [anzahl] [seed]` (realistische Beats mit Wahrheit, 10 Vorlagen, Kontrast
+  stark/mittel/schwach) + `npx tsx scripts/eval-structure.ts <ordner…>` (DEBUG=1, ONLY=name). Ergebnis 70 Beats (seed 1+2):
+  perfekt 94,3 % (alt ~10 %), Grenzen 95,2 %, Arten 98,5 %. Schwach: Beats, bei denen sich Hook nur durch Hi-Hats unterscheidet.
+  eval-analysis 56/56 unverändert. ~2,4 s für 4:26 (Node). Mit echter Musik nur grob, auf dem Handy ungetestet.
+- `BeatAnalysis.structure` (Version, `STRUCTURE_VERSION` = 2 in flow.ts): ältere Analysen ohne eigene Einteilung werden beim Öffnen
+  einmal still neu analysiert (`oldStructure`, Effekt in useStudio) – Tempo/Takt 1/Korrekturen bleiben.
+- Bedienung `SectionEditor.tsx`: Streifen-Vorschau, LÖSCHEN pro Zeile (`removeAt`: Takte an den vorigen), ALLE LÖSCHEN (`clearSections`),
+  NEUER ABSCHNITT (Art + AB TAKT-Stepper, folgt der Abspielposition; `insertAt`), SCHNELL EINTEILEN (`buildSections` Bauplan Intro
+  0/2/4/8, zuerst Part/Hook, Part 8/12/16/24, Hook 4/8/12/16, Outro rest/4/8; `guessPlan`), AUTOMATISCH ERKENNEN. Erreichbar in
+  BEAT, TEXT (Taste ABSCHNITTE ÄNDERN) und STUDIO (ALLE ABSCHNITTE aufklappbar auf Start + im Bereich; Bereich folgt nach Löschen).
+- eval-studio 48/48. Browser-Test (Playwright): Löschen, Rückgängig, Bauplan, Alle löschen + eigene, TEXT, Studio, Neuladen alter
+  Analyse → neu erkannt; keine Konsolenfehler.
 
 ## Entscheidungen Phase 5–7 (ohne Rückfrage, änderbar)
 - MIX: 4 Vorlagen CLEAN/TRAP/OLDSCHOOL/MELODIC; jede Regler-Änderung → „· GEÄNDERT“ (preset 'custom', `basePreset` bleibt). Kanäle Beat/Haupt/Double/Adlib mit Fader −24…+6 dB; Effekte pro Spur als Fader (keine Drehregler: auf dem Handy besser bedienbar). Autotune AUS/SANFT/HART nach Tonart der Analyse (sonst chromatisch).
@@ -227,7 +249,8 @@ auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mis
 - `src/lyrics/` Songtext (`layout.ts` Blöcke/Baustein/Export, `syllables.ts` Silbenzähler), `src/screens/TextScreen.tsx` TEXT-Modus
 - `scripts/eval-syllables.ts` Prüfstand Silbenzähler
 - `src/recording/` Aufnahme (`mic.ts` Mikro + Worklet, `latency.ts` Messung, `takes.ts` Takes/Spuren/Stumm/Solo/Auftakt, `clap.ts` Klatscher, `useRecorder.ts` Aufnahme-Ablauf, `wav.ts`), `src/screens/StudioScreen.tsx` + `studio/Arrange.tsx` + `studio/Panels.tsx` + `Teleprompter.tsx` Studio, `Transport.tsx` Fußleiste, `src/native/screen.ts` Bildschirm an
-- `src/analysis/sections.ts` + `src/screens/SectionEditor.tsx` Abschnitte selbst einteilen; `scripts/eval-studio.ts`
+- `src/analysis/sections.ts` + `src/screens/SectionEditor.tsx` Abschnitte selbst einteilen/löschen/Bauplan; `scripts/eval-studio.ts`
+- `src/analysis/structure.ts` Abschnitts-Erkennung; `scripts/gen_real_beats.py` + `scripts/eval-structure.ts` Prüfstand
 - `src/native/recorder.ts` + `RecorderPlugin.java` Aufnahme in der App (Musik-Modus, Bluetooth)
 - `scripts/eval-takes.ts` Prüfstand Takes
 - `src/mix/` Mischpult (graph, worklet, presets, render), `src/dsp/` Autotune/Tempo/Lautheit (+ worker/client), `src/screens/MixScreen.tsx`, `scripts/eval-mix.ts`
@@ -268,6 +291,7 @@ auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mis
 - Repo ist öffentlich – soll es privat werden? (empfohlen für private App)
 - Bitte APK auf dem Handy testen: Datei-Import, YouTube-Link, Neustart der App (bleibt das Projekt?)
 - Phase 3 testen: Schreiben mit Handy-Tastatur (springt Enter in die nächste Zeile?), stimmen die Silben ungefähr, Hook-Baustein verständlich?
+- Abschnitte testen: Stimmen Hook/Part bei deinen Beats jetzt? LÖSCHEN, ALLE LÖSCHEN, SCHNELL EINTEILEN verständlich?
 - Phase 9 testen: Bluetooth-Kopfhörer – klingt der Beat beim Aufnehmen jetzt normal? MITKLATSCHEN: welcher Wert? Liegen Takes danach auf dem Beat?
   Rückgängig nach Take löschen, Take teilen, Blenden, Klick-Lautstärke.
 - Umbau Studio testen: Gefällt der neue Aufbau? Spur hinzufügen, M/S, Take ziehen, Abschnitte selbst einteilen, Beat auf anderem Handy + Klatscher. Kopfhörer: Bluetooth oder Kabel? Was genau passiert (kein Ton, schlechter Ton, Takes verschoben)?

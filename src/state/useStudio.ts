@@ -13,6 +13,7 @@ import { downloadLink, linkImportAvailable, type LinkProgress } from '../import/
 import { emptyLyrics, setText } from '../lyrics/layout'
 import { deleteSharedFile, findUrl, readSharedFile, type SharedItem } from '../native/share'
 import { applyManual } from '../analysis/sections'
+import { oldStructure } from '../analysis/flow'
 import {
   BEAT_ID,
   addTake as addTakeTo,
@@ -998,6 +999,13 @@ export function useStudio() {
     tuneFailed.current.clear()
     vocalOpts.current = {}
   }, [projectId])
+
+  // Analyse aus einer älteren App-Version: Abschnitte einmal mit der neuen Erkennung bestimmen
+  // (Tempo, Takt 1 und Korrekturen bleiben gleich; selbst eingeteilte Abschnitte werden nie angefasst)
+  const upgrade = !!audio && !!project?.analysis && oldStructure(project.analysis, project.beat)
+  useEffect(() => {
+    if (upgrade) void analyze(projectRef.current?.analysis?.overrides ?? {})
+  }, [upgrade, analyze])
 
   // Neuer Beat / anderer Zuschnitt / Projektwechsel: Übe-Tempo zurück auf 100 %
   const trimKey = `${project?.id}|${project?.beat?.fileId}|${project?.beat?.trimStart}|${project?.beat?.trimEnd}|${audio ? 1 : 0}`

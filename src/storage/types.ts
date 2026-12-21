@@ -52,6 +52,8 @@ export interface BeatAnalysis {
   trimStart: number
   trimEnd: number
   analyzedAt: number
+  /** Version der Abschnitts-Erkennung (fehlt = 1). Ältere werden beim Öffnen einmal neu erkannt. */
+  structure?: number
   bpm: number
   /** automatisch erkanntes Tempo ohne Korrektur */
   detectedBpm: number

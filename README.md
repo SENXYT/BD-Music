@@ -21,7 +21,8 @@ Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein S
 | Speicheranzeige in den Einstellungen | fertig |
 | Beat-Analyse: BPM, Tonart, Taktart, Takte, Sekunden pro Takt | fertig, bitte mit echten Beats testen |
 | Struktur (Intro / Part / Hook / Outro), Einstieg, Silben pro Takt | fertig, bitte testen |
-| Abschnitte selbst einteilen (Art ändern, Grenzen verschieben, teilen, zusammenlegen, Bridge) | neu, bitte testen |
+| Abschnitte selbst einteilen (Art ändern, Grenzen verschieben, teilen, zusammenlegen, löschen, alle löschen, schnell einteilen) | neu, bitte testen |
+| Neue Abschnitts-Erkennung (alte Projekte werden beim Öffnen einmal neu erkannt) | neu, bitte testen |
 | Korrekturen: Tempo ½× / 2×, Takt 1 früher/später, 4/4 ↔ 3/4, Klick zum Prüfen | fertig |
 | Text schreiben im Takt-Raster (eine Zeile = ein Takt), Silbenzähler, Hook-Baustein | fertig, bitte testen |
 | Studio: alle Spuren untereinander, beliebig viele Spuren (+ SPUR), M (stumm) / S (solo) auch für den Beat, Takes ziehen | neu, bitte testen |
@@ -83,12 +84,18 @@ Musik-Ordner braucht es ab Android 10 keine Erlaubnis.
 
 ### Abschnitte selbst einteilen
 
-Liegt die Erkennung bei Part/Hook daneben: Im Reiter **BEAT** unten bei **ABSCHNITTE** einen Abschnitt antippen.
-- **Art** wählen: INTRO, PART, HOOK, BRIDGE oder OUTRO. Parts werden automatisch durchgezählt.
-- **BEGINNT BEI / ENDET NACH** mit ◂ ▸ um je einen Takt verschieben. **ANHÖREN** spielt den Abschnitt.
-- **TEILEN T …**: Beat abspielen, an der richtigen Stelle anhalten → dort beginnt ein neuer Abschnitt. **+ NÄCHSTER** legt zwei Abschnitte zusammen.
-- **AUTOMATISCH (ZURÜCK)** holt die Erkennung zurück. Deine Einteilung bleibt auch nach ½× / 2× / Takt-1-Korrekturen an derselben Stelle.
-- Dasselbe geht im **STUDIO**: oben einen Abschnitt antippen → unten **ABSCHNITT ÄNDERN**.
+Die App erkennt Intro, Part, Hook, Bridge und Outro selbst (in Tests mit 70 Beats ca. 94 % ganz richtig). Liegt sie daneben,
+teilst du selbst ein – im Reiter **BEAT** unten bei **ABSCHNITTE**, im **TEXT** über **ABSCHNITTE ÄNDERN** oder im **STUDIO**
+(unten **ALLE ABSCHNITTE** aufklappen bzw. oben einen Abschnitt antippen).
+- **LÖSCHEN** (rechts in jeder Zeile): Der Abschnitt verschwindet, seine Takte gehören dann zum Abschnitt davor.
+- **ALLE LÖSCHEN**: Der ganze Beat ist ein einziger Part. Dann mit **NEUER ABSCHNITT** eigene anlegen: Art wählen (z.B. HOOK),
+  **AB TAKT** mit ◂ ▸ einstellen (oder Beat an der Stelle anhalten) → **EINFÜGEN**. Er läuft bis zum nächsten Abschnitt.
+- **SCHNELL EINTEILEN**: Intro-Länge, womit es losgeht (Part oder Hook) und die Längen von Part und Hook wählen → Vorschau →
+  **ÜBERNEHMEN**. Danach abwechselnd Part/Hook bis zum Ende, ein kurzer Rest wird Outro.
+- Abschnitt antippen: **Art** wählen (INTRO, PART, HOOK, BRIDGE, OUTRO), **BEGINNT BEI / ENDET NACH** mit ◂ ▸ verschieben,
+  **ANHÖREN**, **TEILEN T …** (ab Abspielposition), **+ NÄCHSTER** (zusammenlegen).
+- Vertippt? **Rückgängig** oben im Kopf. **AUTOMATISCH ERKENNEN** holt die Erkennung zurück.
+- Dein Text bleibt in seinen Takten. Deine Einteilung bleibt auch nach ½× / 2× / Takt-1-Korrekturen an derselben Stelle.
 
 ## Text schreiben (Reiter TEXT)
 

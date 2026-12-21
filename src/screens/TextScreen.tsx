@@ -9,6 +9,7 @@ import { HwKey, SectionLabel } from '../ui/controls'
 import { IconFollow, IconLoop, IconRhyme } from '../ui/icons'
 import { lastWord } from '../lyrics/rhymes'
 import { RhymePanel } from './RhymePanel'
+import { SectionEditor } from './SectionEditor'
 
 /** Bewertung der Silben gegen das Ziel: zu wenig / passt / zu viel */
 type Fit = 'empty' | 'under' | 'ok' | 'over'
@@ -133,6 +134,7 @@ export function TextScreen({ studio, rec }: { studio: Studio; rec: Recorder }) {
   const [typing, setTyping] = useState(false)
   /** Reime: Panel offen, Wort, zuletzt bearbeitete Zeile */
   const [rhymeOn, setRhymeOn] = useState(false)
+  const [sectionsOpen, setSectionsOpen] = useState(false)
   const [rhymeWord, setRhymeWord] = useState('')
   const rhymeRow = useRef<number | null>(null)
 
@@ -459,11 +461,35 @@ export function TextScreen({ studio, rec }: { studio: Studio; rec: Recorder }) {
               : 'Noch kein Beat geladen. Du kannst schon schreiben. Sobald ein Beat geladen und analysiert ist, wird der Text in Abschnitte eingeteilt.'}
           </div>
         ) : (
-          <div className="flex items-baseline justify-between font-mono text-[11px] text-mute">
-            <span>
+          <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-mute">
+            <span className="min-w-0">
               {fmtNum(analysis.bpm)} BPM · {fmtNum(barSeconds(analysis), 2)} S/TAKT · {analysis.barCount} TAKTE
+              {stale && <span className="block text-warn">ANALYSE VERALTET</span>}
             </span>
-            {stale && <span className="text-warn">ANALYSE VERALTET</span>}
+            {!stale && (
+              <button
+                type="button"
+                aria-expanded={sectionsOpen}
+                onClick={() => setSectionsOpen(!sectionsOpen)}
+                className={`h-11 shrink-0 rounded-hw border px-3 font-ui text-[12px] font-bold tracking-[0.06em] ${
+                  sectionsOpen ? 'border-sig bg-key text-sig' : 'border-line2 bg-key text-dim'
+                }`}
+              >
+                {sectionsOpen ? 'ABSCHNITTE FERTIG' : 'ABSCHNITTE ÄNDERN'}
+              </button>
+            )}
+          </div>
+        )}
+        {analysis && !stale && sectionsOpen && (
+          <div className="rounded-hw border border-line2 bg-ink p-2">
+            <SectionEditor studio={studio} analysis={analysis} />
+            <button
+              type="button"
+              onClick={() => setSectionsOpen(false)}
+              className="mt-2 h-11 w-full rounded-hw border border-line2 bg-key text-[13px] font-bold tracking-[0.06em]"
+            >
+              FERTIG – ZURÜCK ZUM TEXT
+            </button>
           </div>
         )}
 
