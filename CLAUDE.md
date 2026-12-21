@@ -58,7 +58,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`. Seit Umbau 21.12.2026: Reiter STUDIO/TEXT/MIX/BEAT/EXPORT + feste Transport-Leiste unten.
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
 - Phase 1 fertig. Phasen 2–7 gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Fehler beheben).
-- 21.12.2026: Umbau „Studio“ (siehe eigener Abschnitt unten) gebaut und in `main`.
+- 21.12.2026: Umbau „Studio“ (siehe eigener Abschnitt unten) gebaut, liegt auf Branch `claude/pensive-pasteur-qtdg8m` (APK wird daraus gebaut). In `main` übernehmen, sobald der Nutzer zustimmt.
 - Alle Phasen 1–7 sind in `main` (21.12.2026 übernommen, alte `claude/*`-Branches sind vollständig enthalten und können gelöscht werden). Nutzer wollte „alle restlichen Phasen auf einmal“ (21.12.2026) → Design-Entscheidungen ohne Rückfrage getroffen, siehe „Entscheidungen Phase 5–7“; auf Wunsch ändern.
 - Branches löschen geht aus der Claude-Sitzung nicht (Proxy sperrt Löschen) → Nutzer löscht sie auf GitHub (Branches-Seite, Papierkorb-Symbol).
 - Nutzer-Entscheidungen Phase 3 (20.12.2026): **Zeilen-Raster** (jede Zeile = ein Takt, Nummer links, Silben rechts) und **Hook als Baustein** (einmal schreiben, in allen Hooks wiederholt, pro Hook auf eigenen Text umschaltbar).
