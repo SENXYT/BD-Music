@@ -4,8 +4,9 @@
  *
  * Zeiten sind relativ zum Anfang des übergebenen Signals (= Zuschnitt-Start).
  */
-import type { AnalysisOverrides, BeatSection as Section, SectionKind } from '../storage/types'
+import type { AnalysisOverrides, BeatSection as Section } from '../storage/types'
 import { FFT, chromaMap, cosine, hann, interp, mean, median, melFilterbank, pearson, smooth, std } from './dsp'
+import { detectSections } from './structure'
 
 export const ANALYSIS_SR = 22050
 /** Untergrenze der Mel-Bänder in dB für Kick/Snare-Hinweise (Vollaussteuerung ≈ +54 dB):
@@ -35,7 +36,12 @@ export interface Features {
   chroma: Float32Array
   /** nFrames × 12, nur Bassbereich (30–250 Hz) */
   bassChroma: Float32Array
+  /** nFrames × BANDS, Klangfarbe: Pegel (dB) in 8 groben Mel-Bändern (30 Hz – 8 kHz) */
+  bandsDb: Float32Array
 }
+
+/** Anzahl der groben Bänder in `bandsDb` */
+export const BANDS = 8
 
 export type { SectionKind, BeatSection as Section, AnalysisOverrides } from '../storage/types'
 
@@ -94,6 +100,9 @@ export function computeFeatures(x: Float32Array, sr: number, onProgress?: (p: nu
   const highDb = new Float64Array(nFrames)
   const chroma = new Float32Array(nFrames * 12)
   const bassChroma = new Float32Array(nFrames * 12)
+  const bandsDb = new Float32Array(nFrames * BANDS)
+  const groupP = new Float64Array(BANDS)
+  const perGroup = MEL_BANDS / BANDS
 
   const re = new Float64Array(N_FFT)
   const im = new Float64Array(N_FFT)
@@ -121,13 +130,16 @@ export function computeFeatures(x: Float32Array, sr: number, onProgress?: (p: nu
       if (k >= highBin) highP += p
     }
     let total = 0
+    groupP.fill(0)
     for (let b = 0; b < MEL_BANDS; b++) {
       const f = mel[b]
       let s = 0
       for (let j = 0; j < f.w.length; j++) s += power[f.start + j] * f.w[j]
       total += s
+      groupP[Math.floor(b / perGroup)] += s
       cur[b] = Math.max(-80, 10 * Math.log10(s + 1e-10))
     }
+    for (let k = 0; k < BANDS; k++) bandsDb[t * BANDS + k] = 10 * Math.log10(groupP[k] + 1e-10)
     let flux = 0
     for (let b = 0; b < MEL_BANDS; b++) flux += Math.max(0, cur[b] - prev[b])
     onset[t] = t === 0 ? 0 : flux / MEL_BANDS
@@ -167,6 +179,7 @@ export function computeFeatures(x: Float32Array, sr: number, onProgress?: (p: nu
     highDb,
     chroma,
     bassChroma,
+    bandsDb,
   }
 }
 
@@ -395,23 +408,6 @@ function frameMean(a: Float64Array, t0: number, t1: number, fps: number) {
   return mean(a, a0, a1)
 }
 
-/** Pegel eines Zeitraums: Mittelwert der dB-Werte, jeder Wert unten auf `floor` begrenzt
- *  (sonst bestimmen zufällige Stillephasen eines fast leeren Bands den Wert). */
-function frameDb(a: Float64Array, t0: number, t1: number, fps: number, floor: number) {
-  const a0 = Math.max(0, Math.floor(t0 * fps))
-  const a1 = Math.min(a.length, Math.max(a0 + 1, Math.floor(t1 * fps)))
-  let s = 0
-  for (let i = a0; i < a1; i++) s += Math.max(floor, a[i])
-  return s / Math.max(1, a1 - a0)
-}
-
-/** Untergrenze für frameDb: 45 dB unter dem lautesten Frame des Bands. */
-function bandFloor(a: Float64Array) {
-  let m = -Infinity
-  for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]
-  return m - 45
-}
-
 function chromaMean(f: Features, t0: number, t1: number): Float64Array {
   const out = new Float64Array(12)
   const a0 = Math.max(0, Math.floor(t0 * f.fps))
@@ -479,203 +475,6 @@ function downbeatScores(c: BeatCues, m: number): number[] {
     back = zs([0, 1, 2, 3].map((p) => mid[(p + 1) % 4] + mid[(p + 3) % 4] - mid[p] - mid[(p + 2) % 4]))
   }
   return kick.map((_, p) => 1.0 * kick[p] + 1.0 * harm[p] + 0.8 * jz[p] + 0.4 * back[p])
-}
-
-// ---------------------------------------------------------------- Struktur
-
-/** Werte unterhalb (Maximum − range) abschneiden: fast stille Bänder sollen nicht „rauschen“. */
-function floorDb(v: number[], range = 30): number[] {
-  const top = Math.max(...v)
-  return v.map((x) => Math.max(x, top - range))
-}
-
-function bandFloors(f: Features) {
-  return { energyDb: bandFloor(f.energyDb), lowDb: bandFloor(f.lowDb), midDb: bandFloor(f.midDb), highDb: bandFloor(f.highDb) }
-}
-
-function barFeatures(f: Features, bars: number[], barLen: number): number[][] {
-  const fl = bandFloors(f)
-  const E = floorDb(bars.map((b) => frameDb(f.energyDb, b, b + barLen, f.fps, fl.energyDb)))
-  const Lo = floorDb(bars.map((b) => frameDb(f.lowDb, b, b + barLen, f.fps, fl.lowDb)))
-  const Hi = floorDb(bars.map((b) => frameDb(f.highDb, b, b + barLen, f.fps, fl.highDb)))
-  const Mid = floorDb(bars.map((b) => frameDb(f.midDb, b, b + barLen, f.fps, fl.midDb)))
-  const O = bars.map((b) => frameMean(f.onset, b, b + barLen, f.fps))
-  const rows = bars.map((_, i) => [E[i], Lo[i], Hi[i], O[i], Mid[i]])
-  // Skalare standardisieren. Mindest-Streuung, damit bei einer gleichförmigen Schleife
-  // winzige Schwankungen nicht zu „Abschnittswechseln“ aufgeblasen werden.
-  const cols = 5
-  const norm = rows.map((r) => [...r])
-  for (let c = 0; c < cols; c++) {
-    const col = rows.map((r) => r[c])
-    const m = mean(col)
-    const minStd = c === 3 ? 0.15 * Math.abs(m) : 1.5
-    const s = Math.max(std(col), minStd) || 1
-    norm.forEach((r) => (r[c] = (r[c] - m) / s))
-  }
-  // Chroma anhängen (L2-normiert, gewichtet)
-  return norm.map((r, i) => {
-    const ch = chromaMean(f, bars[i], bars[i] + barLen)
-    let n = 0
-    for (let c = 0; c < 12; c++) n += ch[c] * ch[c]
-    n = Math.sqrt(n) || 1
-    return [...r, ...Array.from(ch, (v) => (v / n) * 1.5)]
-  })
-}
-
-function dist(a: number[], b: number[]) {
-  let s = 0
-  for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2
-  return Math.sqrt(s)
-}
-
-function meanVec(rows: number[][], a: number, b: number): number[] {
-  const out = new Array(rows[0].length).fill(0)
-  for (let i = a; i < b; i++) rows[i].forEach((v, j) => (out[j] += v))
-  return out.map((v) => v / Math.max(1, b - a))
-}
-
-/** Abschnittsgrenzen (0-basierte Taktindizes, an denen ein neuer Abschnitt beginnt). */
-function findBoundaries(rows: number[][], lv: { e: number[]; lo: number[] }): number[] {
-  const n = rows.length
-  if (n < 8) return []
-  const nov = new Array(n).fill(0)
-  for (let b = 2; b <= n - 2; b++) {
-    const L = Math.min(4, b, n - b)
-    nov[b] = dist(meanVec(rows, b - L, b), meanVec(rows, b, b + L)) * Math.sqrt(L / 4)
-  }
-  dbg('novelty', nov.map((v, i) => `${i + 1}:${v.toFixed(1)}`).join(' '))
-  // Spitzen nach Prominenz (Höhe über dem Tal in ±4 Takten): große Sprünge (Intro→Part)
-  // dürfen kleinere Grenzen (Part→Hook) nicht verdecken.
-  const prom = nov.map((v, b) => {
-    if (b < 2 || b > n - 2) return 0
-    let lo = Infinity
-    for (let j = Math.max(1, b - 4); j <= Math.min(n - 1, b + 4); j++) lo = Math.min(lo, nov[j])
-    return v - lo
-  })
-  const peaks: number[] = []
-  for (let b = 2; b <= n - 2; b++) {
-    let isMax = true
-    for (let j = Math.max(2, b - 2); j <= Math.min(n - 2, b + 2); j++)
-      if (nov[j] > nov[b] || (nov[j] === nov[b] && j < b)) isMax = false
-    if (isMax) peaks.push(b)
-  }
-  const maxProm = Math.max(0, ...peaks.map((b) => prom[b]))
-  const thr = Math.max(0.5, 0.15 * maxProm)
-  // Am Rand (weniger als 4 Takte Vergleich) ist die Kurve bei Schleifen unzuverlässig:
-  // dort nur Grenzen, an denen es von leise nach laut wechselt (kurzes Intro/Outro).
-  const cands = peaks.filter((b) => {
-    if (Math.min(b, n - b) >= 4) return prom[b] > thr
-    const [a0, a1, b0, b1] = b < 4 ? [0, b, b, b + 4] : [b - 4, b, b, n]
-    const dE = Math.abs(mean(lv.e, a0, a1) - mean(lv.e, b0, b1))
-    const dL = Math.abs(mean(lv.lo, a0, a1) - mean(lv.lo, b0, b1))
-    return prom[b] > thr && (dE > 3 || dL > 8)
-  })
-  // Lage des 4-Takt-Rasters aus den Grenzen selbst bestimmen (der Zuschnitt kann mitten
-  // in einer Phrase beginnen), dann Grenzen darauf ziehen, wenn es dort fast genauso stark ist.
-  const phaseW = [0, 0, 0, 0]
-  for (const b of cands) phaseW[b % 4] += prom[b]
-  const ph = phaseW.indexOf(Math.max(...phaseW))
-  const snapped = cands.map((b) => {
-    const b4 = Math.round((b - ph) / 4) * 4 + ph
-    if (b4 !== b && Math.abs(b4 - b) <= 1 && b4 >= 2 && b4 <= n - 2 && nov[b4] >= 0.6 * nov[b]) return b4
-    return b
-  })
-  const order = [...new Set(snapped)].sort((a, b) => nov[b] - nov[a])
-  const accepted: number[] = []
-  for (const b of order) {
-    if (accepted.every((a) => Math.abs(a - b) >= 4) && b >= 2 && n - b >= 2) accepted.push(b)
-    if (accepted.length >= Math.floor(n / 4)) break
-  }
-  return accepted.sort((a, b) => a - b)
-}
-
-/** Pegel je Takt (Gesamt und Tiefton) für den Leise/Laut-Vergleich. */
-function barLevels(f: Features, bars: number[], barLen: number) {
-  const fl = bandFloors(f)
-  return {
-    e: bars.map((b) => frameDb(f.energyDb, b, b + barLen, f.fps, fl.energyDb)),
-    lo: bars.map((b) => frameDb(f.lowDb, b, b + barLen, f.fps, fl.lowDb)),
-  }
-}
-
-function labelSections(f: Features, rows: number[][], bars: number[], barLen: number, bounds: number[]): Section[] {
-  const n = bars.length
-  const edges = [0, ...bounds, n]
-  const fl = bandFloors(f)
-  const barE = bars.map((b) => frameDb(f.energyDb, b, b + barLen, f.fps, fl.energyDb))
-  const barLow = bars.map((b) => frameDb(f.lowDb, b, b + barLen, f.fps, fl.lowDb))
-  const medE = median(barE)
-  const medLow = median(barLow)
-  const segs = edges.slice(0, -1).map((a, i) => {
-    const b = edges[i + 1]
-    return {
-      a,
-      b,
-      e: mean(barE, a, b),
-      low: mean(barLow, a, b),
-      vec: meanVec(rows, a, b),
-      kind: 'part' as SectionKind,
-    }
-  })
-  if (segs.length === 1) return [{ kind: 'part', label: 'PART 1', startBar: 1, endBar: n + 1 }]
-
-  const quiet = (s: (typeof segs)[number]) => s.e < medE - 3 || s.low < medLow - 8
-  // Intro/Outro: leise Abschnitte am Anfang/Ende (zusammen höchstens 16 Takte)
-  for (let i = 0; i < segs.length - 1 && quiet(segs[i]) && segs[i].b <= 16; i++) segs[i].kind = 'intro'
-  for (let i = segs.length - 1; i > 0 && segs[i].kind === 'part' && quiet(segs[i]) && n - segs[i].a <= 16; i--)
-    segs[i].kind = 'outro'
-
-  // Hook: die „dichtere“ Gruppe wiederkehrender Abschnitte (mehr Energie, mehr Höhen,
-  // mehr Anschläge). Abschnitte werden per bester Zweiteilung nach Intensität getrennt.
-  const main = segs.filter((s) => s.kind === 'part')
-  const inten = (s: (typeof segs)[number]) => s.vec[0] + s.vec[2] + s.vec[3] + s.vec[4] + 0.5 * s.vec[1]
-  dbg(
-    'segs',
-    segs.map((s) => `${s.a + 1}-${s.b} ${s.kind} e=${s.e.toFixed(1)} i=${inten(s).toFixed(2)}`).join(' | '),
-  )
-  if (main.length >= 2) {
-    const sorted = [...main].sort((x, y) => inten(x) - inten(y))
-    let bestK = -1
-    let bestGap = 0
-    for (let k = 1; k < sorted.length; k++) {
-      const lo = sorted.slice(0, k)
-      const hi = sorted.slice(k)
-      const gap = mean(hi.map(inten)) - mean(lo.map(inten))
-      // Abstand der Gruppen relativ zur Streuung innerhalb der Gruppen
-      const spread =
-        Math.max(...lo.map(inten)) - Math.min(...lo.map(inten)) + Math.max(...hi.map(inten)) - Math.min(...hi.map(inten))
-      const score = gap - 0.5 * spread
-      if (score > bestGap) {
-        bestGap = score
-        bestK = k
-      }
-    }
-    if (bestK > 0) {
-      const hi = sorted.slice(bestK)
-      const lo = sorted.slice(0, bestK)
-      const gap = mean(hi.map(inten)) - mean(lo.map(inten))
-      const hiBars = hi.reduce((a, s) => a + s.b - s.a, 0)
-      const loBars = lo.reduce((a, s) => a + s.b - s.a, 0)
-      dbg('hook split', { gap: gap.toFixed(2), score: bestGap.toFixed(2), hi: hi.length, hiBars, loBars })
-      // Hook muss deutlich dichter sein, und darf nicht den Großteil des Songs ausmachen
-      // (sonst ist eher die leise Gruppe ein Zwischenteil/Bridge).
-      if (gap >= 0.6 && (hi.length >= 2 || (gap >= 1.0 && hiBars <= 16)) && hiBars <= 1.2 * loBars) hi.forEach((s) => (s.kind = 'hook'))
-    }
-  }
-
-  // benachbarte gleiche Arten zusammenfassen
-  const merged: typeof segs = []
-  for (const s of segs) {
-    const prev = merged[merged.length - 1]
-    if (prev && prev.kind === s.kind && s.kind !== 'part') prev.b = s.b
-    else merged.push({ ...s })
-  }
-  let part = 0
-  return merged.map((s) => {
-    const label =
-      s.kind === 'intro' ? 'INTRO' : s.kind === 'outro' ? 'OUTRO' : s.kind === 'hook' ? 'HOOK' : `PART ${++part}`
-    return { kind: s.kind, label, startBar: s.a + 1, endBar: s.b + 1 }
-  })
 }
 
 // ---------------------------------------------------------------- Gesamt
@@ -797,9 +596,7 @@ export function analyzeFeatures(f: Features, o: AnalysisOverrides = {}): RawAnal
     sections = mapSections(auto, firstDownbeat, barLen, barCount)
   } else {
     if (barCount > 0) {
-      const rows = barFeatures(f, bars, barLen)
-      const bounds = findBoundaries(rows, barLevels(f, bars, barLen))
-      sections = labelSections(f, rows, bars, barLen, bounds)
+      sections = detectSections(f, bars, barLen, dbg)
     }
     key = estimateKey(f, phraseStarts(sections, barCount).map((i) => [bars[i], bars[i] + barLen] as [number, number]))
   }
