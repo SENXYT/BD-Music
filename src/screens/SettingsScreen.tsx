@@ -99,7 +99,7 @@ function Cleanup({ studio, onDone }: { studio: Studio; onDone: () => void }) {
                 <span className="truncate uppercase">{p.name}</span>
                 <span className="text-right">
                   {formatBytes(p.bytes)}
-                  <span className="text-mute"> · {p.takes} TAKES</span>
+                  <span className="text-mute"> · {p.takes} {p.takes === 1 ? 'TAKE' : 'TAKES'}</span>
                 </span>
               </div>
             ))}

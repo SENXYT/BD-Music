@@ -274,7 +274,7 @@ export function ExportScreen({ studio }: { studio: Studio }) {
 
   const contentHint =
     content === 'song'
-      ? `Beat + alle hörbaren Spuren mit Mix. Lautheit: ${target !== null ? `${target} LUFS (${targetInfo?.hint ?? ''})` : 'nicht angepasst'} – änderbar im MIX.`
+      ? `Beat + alle hörbaren Spuren mit Mix. Lautheit: ${target !== null ? `${target} LUFS, ${targetInfo?.hint ?? ''}` : 'nicht angepasst'} – änderbar im MIX.`
       : content === 'vocals'
         ? 'Nur die Stimmen mit allen Effekten, ohne Beat (Acapella).'
         : studio.project?.instrumental?.on
