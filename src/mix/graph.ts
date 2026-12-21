@@ -9,11 +9,9 @@
  *
  * Kein Effekt hat Verzögerung (wichtig: Takes bleiben genau auf dem Beat).
  */
-import type { LaneMix, MixSettings, VocalLane } from '../storage/types'
-import { DELAY_NOTES } from './presets'
+import type { LaneMix, MixSettings, VocalLane, VocalRole, VocalTrack } from '../storage/types'
+import { DELAY_NOTES, laneMix } from './presets'
 import { loadMixWorklet } from './worklet'
-
-export const MIX_LANES: VocalLane[] = ['main', 'double', 'adlib']
 
 /** Takes werden vor den Effekten auf diesen Spitzenpegel gebracht (Kompressor arbeitet dann gleich) */
 export const TAKE_PEAK_TARGET = 0.7
@@ -84,7 +82,6 @@ export function makeImpulse(ctx: BaseAudioContext, size: number): AudioBuffer {
 export class MixGraph {
   readonly ctx: BaseAudioContext
   readonly beatIn: GainNode
-  readonly laneIn: Record<VocalLane, GainNode>
   /** Ausgang (nach dem Master) */
   readonly out: GainNode
   /** Nur Wiedergabe: Pegelmesser am Ausgang */
@@ -92,10 +89,16 @@ export class MixGraph {
   /** Limiter-Reduktion in dB (nur Wiedergabe) */
   limiterGr = 0
   private readonly live: boolean
-  private lanes = {} as Record<VocalLane, LaneNodes>
+  private lanes = new Map<VocalLane, LaneNodes>()
+  /** Art je Spur (für die Vorgaben der Vorlage) */
+  private roles = new Map<VocalLane, VocalRole>()
+  private settings: MixSettings | null = null
+  private dyn: (name: string) => AudioNode
   private beatLow: BiquadFilterNode
   private beatMid: BiquadFilterNode
   private beatFader: GainNode
+  /** Beat stumm/hörbar (Stumm/Solo im Studio) */
+  private beatGate: GainNode
   private masterIn: GainNode
   private glue: AudioNode
   private masterGain: GainNode
@@ -124,6 +127,7 @@ export class MixGraph {
         return ctx.createGain()
       }
     }
+    this.dyn = dyn
 
     // Master
     this.masterIn = ctx.createGain()
@@ -179,11 +183,30 @@ export class MixGraph {
     this.beatMid.frequency.value = 2500
     this.beatMid.Q.value = 0.8
     this.beatFader = ctx.createGain()
-    this.beatIn.connect(this.beatLow).connect(this.beatMid).connect(this.beatFader).connect(this.masterIn)
+    this.beatGate = ctx.createGain()
+    this.beatIn.connect(this.beatLow).connect(this.beatMid).connect(this.beatFader).connect(this.beatGate).connect(this.masterIn)
+  }
 
-    // Gesangs-Spuren
-    this.laneIn = {} as Record<VocalLane, GainNode>
-    for (const lane of MIX_LANES) {
+  /** Eingang einer Gesangs-Spur (wird beim ersten Mal angelegt) */
+  laneInput(id: VocalLane): GainNode {
+    let n = this.lanes.get(id)
+    if (!n) {
+      n = this.createLane()
+      this.lanes.set(id, n)
+      if (this.settings) this.updateLane(n, laneMix(this.settings, { id, role: this.roles.get(id) ?? 'main' }))
+    }
+    return n.input
+  }
+
+  /** Beat hörbar oder stumm (wirkt sofort) */
+  setBeatAudible(on: boolean) {
+    this.set(this.beatGate.gain, on ? 1 : 0)
+  }
+
+  private createLane(): LaneNodes {
+    const ctx = this.ctx
+    const dyn = this.dyn
+    {
       const input = ctx.createGain()
       const hp = ctx.createBiquadFilter()
       hp.type = 'highpass'
@@ -208,8 +231,7 @@ export class MixGraph {
       fader.connect(this.masterIn)
       fader.connect(rev).connect(this.revBus)
       fader.connect(dly).connect(this.dlyBus)
-      this.lanes[lane] = { input, hp, low, mid, high, deess, comp, pan, fader, rev, dly }
-      this.laneIn[lane] = input
+      return { input, hp, low, mid, high, deess, comp, pan, fader, rev, dly }
     }
   }
 
@@ -231,14 +253,19 @@ export class MixGraph {
     }
   }
 
-  /** Alle Regler übernehmen. `bpm` für das Echo im Takt (ohne Analyse 120). */
-  update(m: MixSettings, bpm: number | null, opts: { masterGain?: boolean } = {}) {
+  /**
+   * Alle Regler übernehmen. `bpm` für das Echo im Takt (ohne Analyse 120). `tracks` = Gesangs-Spuren
+   * mit ihrer Art (für die Vorgaben der Vorlage, wenn eine Spur noch keine eigenen Werte hat).
+   */
+  update(m: MixSettings, bpm: number | null, tracks: Pick<VocalTrack, 'id' | 'role'>[] = [], opts: { masterGain?: boolean } = {}) {
+    this.settings = m
+    for (const t of tracks) this.roles.set(t.id, t.role)
     const b = m.beat
     this.set(this.beatLow.gain, b.low)
     this.set(this.beatMid.gain, -5 * b.space)
     this.set(this.beatFader.gain, dbToGain(b.volume))
 
-    for (const lane of MIX_LANES) this.updateLane(this.lanes[lane], m.lanes[lane])
+    for (const [id, n] of this.lanes) this.updateLane(n, laneMix(m, { id, role: this.roles.get(id) ?? 'main' }))
 
     if (Math.abs(this.revSize - m.reverbSize) > 0.01) {
       this.revSize = m.reverbSize

@@ -5,7 +5,7 @@
 import type { VocalClip } from '../audio/engine'
 import { masterChannels } from '../dsp/client'
 import type { MasterInfo } from '../dsp/loudness'
-import type { MixSettings, VocalLane } from '../storage/types'
+import type { MixSettings, VocalLane, VocalTrack } from '../storage/types'
 import { MixGraph } from './graph'
 
 export const EXPORT_RATE = 44100
@@ -18,6 +18,8 @@ export interface RenderJob {
   clips: VocalClip[]
   mix: MixSettings
   bpm: number | null
+  /** Gesangs-Spuren (Art je Spur für die Effekt-Vorgaben) */
+  tracks: VocalTrack[]
   /** Was mit soll: Beat und welche Spuren */
   include: { beat: boolean; lanes: VocalLane[] }
   /** Nachklang (Hall/Echo) nach dem Ende in Sekunden */
@@ -33,7 +35,7 @@ export async function renderMix(job: RenderJob): Promise<AudioBuffer> {
   const len = Math.max(1, Math.ceil((end - start + tail) * sr))
   const off = new OfflineAudioContext(2, len, sr)
   const g = await MixGraph.create(off, false)
-  g.update(job.mix, job.bpm)
+  g.update(job.mix, job.bpm, job.tracks)
   g.out.connect(off.destination)
 
   if (job.include.beat && job.beat) {
@@ -56,7 +58,7 @@ export async function renderMix(job: RenderJob): Promise<AudioBuffer> {
     env.gain.linearRampToValueAtTime(c.gain, t0 + FADE)
     env.gain.setValueAtTime(c.gain, Math.max(t0 + FADE, t1 - FADE))
     env.gain.linearRampToValueAtTime(0, t1)
-    node.connect(env).connect(g.laneIn[c.lane])
+    node.connect(env).connect(g.laneInput(c.lane))
     node.start(t0, s - c.start, e - s)
   }
   return off.startRendering()

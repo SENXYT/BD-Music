@@ -21,7 +21,7 @@ export interface BeatInfo {
   trimEnd: number
 }
 
-export type SectionKind = 'intro' | 'part' | 'hook' | 'outro'
+export type SectionKind = 'intro' | 'part' | 'hook' | 'bridge' | 'outro'
 
 export interface BeatSection {
   kind: SectionKind
@@ -67,6 +67,12 @@ export interface BeatAnalysis {
   entryBar: number
   confidence: { tempo: number; downbeat: number }
   overrides: AnalysisOverrides
+  /**
+   * Vom Nutzer selbst eingeteilte Abschnitte (Art + Beginn in Sekunden der Originaldatei).
+   * Gespeichert in Sekunden, damit sie bei Korrekturen am Raster (½×, Takt 1 …) an der
+   * richtigen Stelle bleiben. Fehlt = automatische Einteilung.
+   */
+  manualSections?: { kind: SectionKind; start: number }[]
 }
 
 /** Flow-Tempo, nach dem sich das Silben-Ziel pro Takt richtet */
@@ -88,8 +94,21 @@ export interface Lyrics {
   flow: FlowId
 }
 
-/** Gesangs-Spuren: Hauptstimme, Double (gleicher Text nochmal), Adlibs */
-export type VocalLane = 'main' | 'double' | 'adlib'
+/** Art einer Gesangs-Spur: Hauptstimme, Double (gleicher Text nochmal), Adlibs. Bestimmt die Effekt-Vorgaben. */
+export type VocalRole = 'main' | 'double' | 'adlib'
+
+/**
+ * ID einer Gesangs-Spur. Die ersten Spuren jeder Art heißen wie die Art ('main', 'double',
+ * 'adlib' – so war es in älteren Projekten), weitere Spuren bekommen eine eigene ID.
+ */
+export type VocalLane = string
+
+/** Eine Gesangs-Spur im Studio */
+export interface VocalTrack {
+  id: VocalLane
+  name: string
+  role: VocalRole
+}
 
 /**
  * Ein aufgenommener Take. Alle Zeiten in Sekunden „Songzeit“ = Zeit in der
@@ -126,8 +145,12 @@ export interface Take {
 export interface Recording {
   v: 1
   takes: Take[]
-  /** Spuren, die gerade nicht zu hören sind */
-  muted: VocalLane[]
+  /** Stumm geschaltete Spuren (Spur-IDs, 'beat' = Beat) */
+  muted: string[]
+  /** Solo-Spuren: ist eine auf Solo, hört man nur die Solo-Spuren ('beat' = Beat) */
+  solo?: string[]
+  /** Gesangs-Spuren in Reihenfolge. Fehlt bei älteren Projekten (dann aus den Takes abgeleitet). */
+  tracks?: VocalTrack[]
 }
 
 /** Mix-Vorlagen (Phase 5) */
@@ -176,6 +199,7 @@ export interface MixSettings {
   /** Vorlage, von der die Änderungen ausgingen (für „TRAP · GEÄNDERT“) */
   basePreset: MixPresetId
   beat: BeatMix
+  /** Einstellungen je Spur-ID. Fehlt eine Spur, gelten die Vorgaben der Vorlage für ihre Art. */
   lanes: Record<VocalLane, LaneMix>
   /** Hall-Größe 0..1 */
   reverbSize: number

@@ -2,13 +2,12 @@ import { useEffect, useReducer, useRef, useState } from 'react'
 import { fmtNum, isStale, positionAt } from '../analysis/flow'
 import { formatTime } from '../audio/engine'
 import type { MasterInfo } from '../dsp/loudness'
-import { DELAY_NOTES, LOUDNESS_TARGETS, PRESETS, presetSettings } from '../mix/presets'
+import { DELAY_NOTES, LOUDNESS_TARGETS, PRESETS, laneMix, presetSettings } from '../mix/presets'
 import { renderMaster } from '../mix/render'
-import { LANES } from '../recording/takes'
+import { BEAT_ID, isAudible } from '../recording/takes'
 import { scaleOf, type Studio } from '../state/useStudio'
 import type { AutotuneMode, MixSettings, VocalFx, VocalLane } from '../storage/types'
-import { Fader, HwKey, SectionLabel, Segmented } from '../ui/controls'
-import { IconLoop, IconPause, IconPlay, IconToStart } from '../ui/icons'
+import { Fader, SectionLabel, Segmented } from '../ui/controls'
 
 type Channel = 'beat' | VocalLane
 
@@ -62,14 +61,17 @@ function OutMeter({ studio }: { studio: Studio }) {
   )
 }
 
-export function MixScreen({ studio }: { studio: Studio }) {
+export function MixScreen({ studio, initialChannel }: { studio: Studio; initialChannel?: string | null }) {
   const { project, audio, player, mix } = studio
   const beat = project?.beat
   const raw = project?.analysis
   const analysis = raw && beat && raw.fileId === beat.fileId ? raw : null
   const fresh = analysis && !isStale(analysis, beat) ? analysis : null
   const rec = project?.recording
-  const [sel, setSel] = useState<Channel>('main')
+  const tracks = studio.tracks
+  const [selRaw, setSel] = useState<Channel>(initialChannel ?? tracks[0]?.id ?? 'beat')
+  const sel: Channel = selRaw === 'beat' || tracks.some((t) => t.id === selRaw) ? selRaw : (tracks[0]?.id ?? 'beat')
+  const selTrack = tracks.find((t) => t.id === sel)
   const [, tick] = useReducer((x: number) => x + 1, 0)
   const [measuring, setMeasuring] = useState(false)
   const [measured, setMeasured] = useState<MasterInfo | null>(null)
@@ -86,7 +88,7 @@ export function MixScreen({ studio }: { studio: Studio }) {
       <div className="flex flex-col gap-3 px-4 py-6">
         <h2 className="m-0 text-[28px] font-extrabold tracking-[0.06em]">MIX</h2>
         <p className="m-0 text-[17px] text-dim">
-          {project && beat ? 'Beat wird geladen …' : 'Lade zuerst im BEAT-Modus einen Beat und nimm im REC-Modus auf. Hier stellst du dann Stimme und Beat ein.'}
+          {project && beat ? 'Beat wird geladen …' : 'Lade zuerst im Reiter BEAT einen Beat und nimm im STUDIO auf. Hier stellst du dann Stimme und Beat ein.'}
         </p>
       </div>
     )
@@ -101,10 +103,14 @@ export function MixScreen({ studio }: { studio: Studio }) {
 
   // ---- Ändern
   const changed = (m: MixSettings): MixSettings => ({ ...m, preset: 'custom' })
+  const trackOf = (lane: VocalLane) => tracks.find((t) => t.id === lane) ?? { id: lane, role: 'main' as const }
   const setFx = (lane: VocalLane, patch: Partial<VocalFx>) =>
-    studio.updateMix((m) => changed({ ...m, lanes: { ...m.lanes, [lane]: { ...m.lanes[lane], fx: { ...m.lanes[lane].fx, ...patch } } } }))
+    studio.updateMix((m) => {
+      const cur = laneMix(m, trackOf(lane))
+      return changed({ ...m, lanes: { ...m.lanes, [lane]: { ...cur, fx: { ...cur.fx, ...patch } } } })
+    })
   const setLane = (lane: VocalLane, patch: { volume?: number; pan?: number }) =>
-    studio.updateMix((m) => changed({ ...m, lanes: { ...m.lanes, [lane]: { ...m.lanes[lane], ...patch } } }))
+    studio.updateMix((m) => changed({ ...m, lanes: { ...m.lanes, [lane]: { ...laneMix(m, trackOf(lane)), ...patch } } }))
   const setBeat = (patch: Partial<MixSettings['beat']>) => studio.updateMix((m) => changed({ ...m, beat: { ...m.beat, ...patch } }))
   const applyPreset = (id: MixSettings['basePreset']) => {
     studio.updateMix((m) => presetSettings(id, m.master))
@@ -123,7 +129,8 @@ export function MixScreen({ studio }: { studio: Studio }) {
           clips,
           mix,
           bpm: analysis?.bpm ?? null,
-          include: { beat: true, lanes: ['main', 'double', 'adlib'] },
+          include: { beat: true, lanes: tracks.map((t) => t.id) },
+          tracks,
           tail: 0.5,
         },
         mix.master.target ?? -14,
@@ -138,28 +145,16 @@ export function MixScreen({ studio }: { studio: Studio }) {
   }
 
   const preset = PRESETS.find((p) => p.id === mix.basePreset)!
-  const laneFx = sel !== 'beat' ? mix.lanes[sel].fx : null
+  const selMix = selTrack ? laneMix(mix, selTrack) : null
+  const laneFx = selMix ? selMix.fx : null
 
   return (
     <div className="flex flex-col pb-8">
-      {/* Transport */}
-      <div className="sticky top-0 z-10 flex flex-col gap-2 border-b border-line bg-ink px-4 pb-2 pt-3">
-        <div className="flex items-start gap-[10px]">
-          <HwKey label="ANFANG" icon={<IconToStart />} onClick={() => player.seek(player.range.start)} />
-          <HwKey
-            label={player.playing ? 'PAUSE' : 'PLAY'}
-            icon={player.playing ? <IconPause size={24} /> : <IconPlay size={24} />}
-            variant="primary"
-            wide
-            onClick={() => player.toggle()}
-          />
-          <HwKey label="LOOP" icon={<IconLoop />} variant="toggle" active={player.loop} onClick={() => player.setLoop(!player.loop)} />
-          <div className="flex min-w-0 flex-1 flex-col items-end justify-center self-stretch pb-[18px] font-mono">
-            <span className="text-[10px] tracking-[0.12em] text-mute">{pos && pos.bar > 0 ? 'TAKT' : 'ZEIT'}</span>
-            <span className="text-[22px] font-bold leading-none">
-              {pos && pos.bar > 0 ? `${pos.bar}.${pos.beat}` : formatTime(Math.max(0, t - beat.trimStart))}
-            </span>
-          </div>
+      {/* Pegel am Ausgang (PLAY usw. ist unten in der Fußleiste) */}
+      <div className="sticky top-0 z-10 flex flex-col gap-1 border-b border-line bg-ink px-4 pb-2 pt-2">
+        <div className="flex items-baseline justify-between font-mono text-[11px] text-mute">
+          <span>{pos && pos.bar > 0 ? `TAKT ${pos.bar}.${pos.beat}` : formatTime(Math.max(0, t - beat.trimStart))}</span>
+          <span>{player.playing ? 'SPIELT' : 'GESTOPPT'}</span>
         </div>
         <OutMeter studio={studio} />
       </div>
@@ -167,7 +162,7 @@ export function MixScreen({ studio }: { studio: Studio }) {
       <div className="flex flex-col gap-[16px] px-4 pt-3">
         {!hasTakes && (
           <p className="m-0 rounded-hw border border-line bg-panel p-3 text-[15px] leading-snug text-dim">
-            Noch keine Takes. Nimm im <span className="text-rec">REC</span>-Modus auf. Den Beat kannst du hier schon einstellen.
+            Noch keine Takes. Nimm im <span className="text-fg">STUDIO</span> auf. Den Beat kannst du hier schon einstellen.
           </p>
         )}
 
@@ -204,24 +199,27 @@ export function MixScreen({ studio }: { studio: Studio }) {
         {/* Kanäle: Lautstärke + Stumm */}
         <div className="flex flex-col gap-1">
           <SectionLabel>KANÄLE</SectionLabel>
-          <p className="m-0 text-[13px] leading-snug text-mute">Namen antippen, um unten die Effekte des Kanals einzustellen.</p>
-          {(['beat', ...LANES.map((l) => l.id)] as Channel[]).map((ch) => {
+          <p className="m-0 text-[13px] leading-snug text-mute">Namen antippen, um unten die Effekte einzustellen. M = stumm, S = nur diese Spur(en) hören.</p>
+          {(['beat', ...tracks.map((l) => l.id)] as Channel[]).map((ch) => {
             const isBeat = ch === 'beat'
-            const label = isBeat ? 'BEAT' : LANES.find((l) => l.id === ch)!.label
-            const vol = isBeat ? mix.beat.volume : mix.lanes[ch].volume
-            const muted = !isBeat && !!rec?.muted.includes(ch)
+            const label = isBeat ? 'BEAT' : (tracks.find((l) => l.id === ch)?.name ?? 'SPUR')
+            const vol = isBeat ? mix.beat.volume : laneMix(mix, trackOf(ch)).volume
+            const id = isBeat ? BEAT_ID : ch
+            const muted = !!rec?.muted.includes(id)
+            const solo = !!rec?.solo?.includes(id)
+            const audible = isAudible(rec, id)
             const n = isBeat ? 0 : takeCount(ch)
             const active = sel === ch
             return (
-              <div key={ch} className={`grid grid-cols-[78px_1fr_52px] items-center gap-2 border-b border-line py-[3px] ${active ? 'bg-sigbg' : ''}`}>
+              <div key={ch} className={`grid grid-cols-[86px_1fr_88px] items-center gap-2 border-b border-line py-[3px] ${active ? 'bg-sigbg' : ''}`}>
                 <button
                   type="button"
                   aria-pressed={active}
                   onClick={() => setSel(ch)}
-                  className={`flex h-11 flex-col items-start justify-center rounded-hw border px-2 text-left ${active ? 'border-sig' : 'border-line2'}`}
+                  className={`flex h-11 min-w-0 flex-col items-start justify-center rounded-hw border px-2 text-left ${active ? 'border-sig' : 'border-line2'}`}
                 >
-                  <span className={`text-[15px] font-extrabold leading-none tracking-[0.08em] ${active ? 'text-sig' : 'text-fg'}`}>{label}</span>
-                  {!isBeat && <span className="font-mono text-[10px] text-mute">{n ? `${n} AKTIV` : 'LEER'}</span>}
+                  <span className={`w-full truncate text-[15px] font-extrabold leading-none tracking-[0.06em] ${active ? 'text-sig' : 'text-fg'}`}>{label}</span>
+                  <span className="font-mono text-[10px] text-mute">{isBeat ? (audible ? 'AN' : 'AUS') : n ? `${n} AKTIV` : 'LEER'}</span>
                 </button>
                 <Fader
                   label=""
@@ -232,22 +230,29 @@ export function MixScreen({ studio }: { studio: Studio }) {
                   step={0.5}
                   center={0}
                   display={fmtDb(vol)}
-                  disabled={muted}
+                  disabled={!audible}
                   onChange={(v) => (isBeat ? setBeat({ volume: v }) : setLane(ch, { volume: v }))}
                 />
-                {isBeat ? (
-                  <span />
-                ) : (
+                <div className="grid grid-cols-2 gap-1">
                   <button
                     type="button"
-                    aria-pressed={!muted}
-                    aria-label={`${label} ${muted ? 'ist stumm' : 'ist zu hören'}`}
-                    onClick={() => studio.setLaneMuted(ch, !muted)}
-                    className={`h-11 rounded-hw border text-[11px] font-bold tracking-[0.06em] ${muted ? 'border-line2 text-mute' : 'border-sig text-sig'}`}
+                    aria-pressed={muted}
+                    aria-label={`${label} stumm`}
+                    onClick={() => studio.setLaneMuted(id, !muted)}
+                    className={`h-11 rounded-hw border border-b-[3px] font-mono text-[15px] font-bold ${muted ? 'border-warn bg-warn text-ink' : 'border-line2 bg-key text-dim'}`}
                   >
-                    {muted ? 'STUMM' : 'AN'}
+                    M
                   </button>
-                )}
+                  <button
+                    type="button"
+                    aria-pressed={solo}
+                    aria-label={`${label} solo`}
+                    onClick={() => studio.setLaneSolo(id, !solo)}
+                    className={`h-11 rounded-hw border border-b-[3px] font-mono text-[15px] font-bold ${solo ? 'border-sigdark bg-sig text-ink' : 'border-line2 bg-key text-dim'}`}
+                  >
+                    S
+                  </button>
+                </div>
               </div>
             )
           })}
@@ -256,7 +261,7 @@ export function MixScreen({ studio }: { studio: Studio }) {
         {/* Effekte des gewählten Kanals */}
         <div className="flex flex-col gap-1">
           <div className="flex items-baseline justify-between">
-            <SectionLabel>EFFEKTE · {sel === 'beat' ? 'BEAT' : LANES.find((l) => l.id === sel)!.label}</SectionLabel>
+            <SectionLabel>EFFEKTE · {sel === 'beat' ? 'BEAT' : (selTrack?.name ?? 'SPUR')}</SectionLabel>
             <span className="font-mono text-[10px] text-mute">DOPPELT TIPPEN = MITTE</span>
           </div>
           {sel === 'beat' ? (
@@ -288,12 +293,12 @@ export function MixScreen({ studio }: { studio: Studio }) {
                 <Fader label="ECHO" value={laneFx.delay} min={0} max={1} step={0.02} display={fmtPct(laneFx.delay)} onChange={(v) => setFx(sel, { delay: v })} />
                 <Fader
                   label="PANORAMA"
-                  value={mix.lanes[sel].pan}
+                  value={selMix!.pan}
                   min={-1}
                   max={1}
                   step={0.05}
                   center={0}
-                  display={fmtPan(mix.lanes[sel].pan)}
+                  display={fmtPan(selMix!.pan)}
                   onChange={(v) => setLane(sel, { pan: v })}
                 />
                 <div className="mt-2 flex flex-col gap-2">

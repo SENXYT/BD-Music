@@ -2,10 +2,11 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, use
 import { barSeconds, barStart, fmtNum, isStale, positionAt, sectionAt, syllablesPerBar } from '../analysis/flow'
 import { bausteinWouldDelete, buildBlocks, emptyLyrics, keyId, lyricsToText, setHookOwn, setText, type LyricBlock, type LyricRow } from '../lyrics/layout'
 import { lineSyllables } from '../lyrics/syllables'
+import type { Recorder } from '../recording/useRecorder'
 import type { Studio } from '../state/useStudio'
 import type { BeatAnalysis, FlowId, Lyrics } from '../storage/types'
 import { HwKey, SectionLabel } from '../ui/controls'
-import { IconFollow, IconLoop, IconMetronome, IconPause, IconPlay, IconRhyme } from '../ui/icons'
+import { IconFollow, IconLoop, IconRhyme } from '../ui/icons'
 import { lastWord } from '../lyrics/rhymes'
 import { RhymePanel } from './RhymePanel'
 
@@ -110,7 +111,7 @@ const Row = memo(function Row(props: {
   )
 })
 
-export function TextScreen({ studio }: { studio: Studio }) {
+export function TextScreen({ studio, rec }: { studio: Studio; rec: Recorder }) {
   const { project, audio, player } = studio
   const beat = project?.beat
   const raw = project?.analysis
@@ -128,10 +129,8 @@ export function TextScreen({ studio }: { studio: Studio }) {
   const [follow, setFollow] = useState(true)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [notice, setNotice] = useState<string | null>(null)
-  const [loopId, setLoopId] = useState<string | null>(null)
   /** Tastatur offen (eine Zeile hat den Fokus): Kopfleiste schmaler, damit mehr Text sichtbar ist */
   const [typing, setTyping] = useState(false)
-  const loopPrev = useRef<{ loop: boolean } | null>(null)
   /** Reime: Panel offen, Wort, zuletzt bearbeitete Zeile */
   const [rhymeOn, setRhymeOn] = useState(false)
   const [rhymeWord, setRhymeWord] = useState('')
@@ -141,15 +140,6 @@ export function TextScreen({ studio }: { studio: Studio }) {
   const pos = analysis && (player.playing || t > (beat?.trimStart ?? 0)) ? positionAt(analysis, t) : null
   const curBar = pos?.bar ?? 0
   const curSection = analysis && pos ? sectionAt(analysis, pos.bar) : undefined
-
-  // Klick-Raster passend zur Analyse setzen (wie im BEAT-Modus)
-  useEffect(() => {
-    const fresh = analysis && !stale ? analysis : null
-    player.setClick(
-      player.clickOn,
-      fresh ? { firstDownbeat: fresh.firstDownbeat, period: fresh.beatPeriod, beatsPerBar: fresh.beatsPerBar } : null,
-    )
-  }, [player, analysis, stale])
 
   // Position während der Wiedergabe aktualisieren
   useEffect(() => {
@@ -165,42 +155,27 @@ export function TextScreen({ studio }: { studio: Studio }) {
     document.querySelector(`[data-bar="${curBar}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [curBar, follow, player.playing])
 
-  // Abschnitts-Schleife beim Verlassen des TEXT-Modus zurücksetzen
-  const beatRef = useRef(beat)
-  beatRef.current = beat
-  useEffect(
-    () => () => {
-      if (!loopPrev.current) return
-      const b = beatRef.current
-      player.loop = loopPrev.current.loop
-      if (b) player.setRange(b.trimStart, b.trimEnd)
-      loopPrev.current = null
-    },
-    [player],
-  )
+  // Abschnitts-Schleife = Bereich im Studio + LOOP (gilt überall gleich)
+  const loopId = player.loop && rec.region ? (blocks.find((b) => b.startBar === rec.region!.from && b.endBar === rec.region!.to)?.id ?? null) : null
 
   const stopSectionLoop = useCallback(() => {
-    if (!loopPrev.current || !beat) return
-    player.loop = loopPrev.current.loop
-    loopPrev.current = null
-    player.setRange(beat.trimStart, beat.trimEnd)
-    setLoopId(null)
-  }, [player, beat])
+    rec.setRegion(null)
+    player.setLoop(false)
+  }, [rec, player])
 
   const toggleSectionLoop = (b: LyricBlock) => {
-    if (!analysis || !beat) return
+    if (!analysis || !beat || stale) return
     if (loopId === b.id) {
       stopSectionLoop()
       return
     }
+    rec.setRegion({ from: b.startBar, to: b.endBar })
+    player.loop = true
     const s = Math.max(beat.trimStart, barStart(analysis, b.startBar))
     const e = Math.min(beat.trimEnd, barStart(analysis, b.endBar))
     if (e - s < 0.5) return
-    if (!loopPrev.current) loopPrev.current = { loop: player.loop }
-    player.loop = true
     player.setRange(s, e)
     void player.play(s)
-    setLoopId(b.id)
   }
 
   const playFromBar = useCallback(
@@ -208,12 +183,12 @@ export function TextScreen({ studio }: { studio: Studio }) {
       if (!analysis || !beat) return
       // Läuft gerade eine Abschnitts-Schleife und der Takt liegt außerhalb: Schleife beenden
       const t0 = barStart(analysis, bar)
-      if (loopPrev.current && (t0 < player.range.start - 0.01 || t0 >= player.range.end)) stopSectionLoop()
+      if (loopId && (t0 < player.range.start - 0.01 || t0 >= player.range.end)) stopSectionLoop()
       // einen Takt Vorlauf, damit man reinkommt
       const from = Math.max(player.range.start, barStart(analysis, Math.max(1, bar - 1)))
       void player.play(from)
     },
-    [analysis, beat, player, stopSectionLoop],
+    [analysis, beat, player, stopSectionLoop, loopId],
   )
 
   // ---- Bearbeiten
@@ -349,7 +324,7 @@ export function TextScreen({ studio }: { studio: Studio }) {
     return (
       <div className="flex flex-col gap-3 px-4 py-6">
         <h2 className="m-0 text-[28px] font-extrabold tracking-[0.06em]">TEXT</h2>
-        <p className="m-0 text-[17px] text-dim">Lade zuerst im BEAT-Modus einen Beat. Dann passt das Raster zum Beat.</p>
+        <p className="m-0 text-[17px] text-dim">Lade zuerst im Reiter BEAT einen Beat. Dann passt das Raster zum Beat.</p>
         <button
           type="button"
           onClick={() => void studio.createProject()}
@@ -391,28 +366,6 @@ export function TextScreen({ studio }: { studio: Studio }) {
       {/* Bedienleiste: bleibt oben stehen */}
       <div className="sticky top-0 z-10 flex flex-col gap-2 border-b border-line bg-ink px-4 pb-2 pt-3">
         <div className="flex items-start gap-[10px]">
-          <HwKey
-            label={player.playing ? 'PAUSE' : 'PLAY'}
-            icon={player.playing ? <IconPause size={24} /> : <IconPlay size={24} />}
-            variant="primary"
-            disabled={!audio}
-            onClick={() => player.toggle()}
-          />
-          <HwKey
-            label="KLICK"
-            icon={<IconMetronome />}
-            variant="toggle"
-            active={player.clickOn}
-            disabled={!analysis || stale}
-            onClick={() =>
-              analysis &&
-              player.setClick(!player.clickOn, {
-                firstDownbeat: analysis.firstDownbeat,
-                period: analysis.beatPeriod,
-                beatsPerBar: analysis.beatsPerBar,
-              })
-            }
-          />
           <HwKey
             label="MITLAUFEN"
             icon={<IconFollow />}
@@ -502,7 +455,7 @@ export function TextScreen({ studio }: { studio: Studio }) {
         {!analysis ? (
           <div className="rounded-hw border border-line bg-panel p-3 text-[15px] leading-snug text-dim">
             {beat
-              ? 'Der Beat ist noch nicht analysiert. Analysiere ihn im BEAT-Modus, dann bekommst du Abschnitte, Taktnummern zum Abspielen und ein Silben-Ziel pro Takt.'
+              ? 'Der Beat ist noch nicht analysiert. Analysiere ihn im Reiter BEAT, dann bekommst du Abschnitte, Taktnummern zum Abspielen und ein Silben-Ziel pro Takt.'
               : 'Noch kein Beat geladen. Du kannst schon schreiben. Sobald ein Beat geladen und analysiert ist, wird der Text in Abschnitte eingeteilt.'}
           </div>
         ) : (

@@ -4,9 +4,10 @@ import { formatTime } from '../audio/engine'
 import { linkImportAvailable, looksLikeUrl } from '../import/linkImport'
 import type { Studio } from '../state/useStudio'
 import { canDownloadModel, MODEL_DOWNLOAD_MB, modelInstalled, pickModelFiles } from '../separate/models'
-import { HwKey, SectionLabel, Segmented } from '../ui/controls'
+import { SectionLabel, Segmented } from '../ui/controls'
 import { AnalysisPanel } from './AnalysisPanel'
-import { IconLoop, IconPause, IconPlay, IconToStart, IconTrimEnd, IconTrimStart, IconUpload } from '../ui/icons'
+import { IconTrimEnd, IconTrimStart, IconUpload } from '../ui/icons'
+import { SectionEditor } from './SectionEditor'
 import { Waveform } from '../ui/Waveform'
 
 const ACCEPT = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg'
@@ -219,14 +220,6 @@ export function BeatScreen({ studio }: { studio: Studio }) {
     [analysis, stale],
   )
 
-  // Klick-Raster an die aktuelle Analyse anpassen
-  useEffect(() => {
-    player.setClick(
-      player.clickOn,
-      fresh ? { firstDownbeat: fresh.firstDownbeat, period: fresh.beatPeriod, beatsPerBar: fresh.beatsPerBar } : null,
-    )
-  }, [player, fresh])
-
   // Zeitanzeige während der Wiedergabe aktualisieren
   useEffect(() => {
     if (!player.playing) return
@@ -340,27 +333,6 @@ export function BeatScreen({ studio }: { studio: Studio }) {
         </span>
       </div>
 
-      {/* Transport */}
-      <section aria-label="Transport" className="flex items-start gap-[10px]">
-        <HwKey label="ANFANG" icon={<IconToStart />} disabled={!audio} onClick={() => player.seek(player.range.start)} />
-        <HwKey
-          label={player.playing ? 'PAUSE' : 'PLAY'}
-          icon={player.playing ? <IconPause size={24} /> : <IconPlay size={24} />}
-          variant="primary"
-          wide
-          disabled={!audio}
-          onClick={() => player.toggle()}
-        />
-        <HwKey
-          label="LOOP"
-          icon={<IconLoop />}
-          variant="toggle"
-          active={player.loop}
-          disabled={!audio}
-          onClick={() => player.setLoop(!player.loop)}
-        />
-      </section>
-
       {audio && <TempoControl studio={studio} bpm={fresh?.bpm ?? null} />}
 
       {/* Zuschnitt-Tasten */}
@@ -391,6 +363,12 @@ export function BeatScreen({ studio }: { studio: Studio }) {
       )}
 
       <AnalysisPanel studio={studio} />
+
+      {fresh && (
+        <section aria-label="Abschnitte">
+          <SectionEditor studio={studio} analysis={fresh} />
+        </section>
+      )}
 
       {/* Quelle */}
       <section aria-label="Beat laden" className="mt-1 flex flex-col gap-2">

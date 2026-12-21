@@ -32,7 +32,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Umgebung „bd-music“ erlaubt `dl.google.com` (Android-SDK). SDK nach `/opt/android-sdk` installieren (cmdline-tools → `sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"`).
 - **Node 24 nötig** (Capacitor-CLI 9): Tarball von nodejs.org nach `/opt/node24`, dann `export PATH=/opt/node24/bin:$PATH`.
 - Maven Central liefert oft 429 → lokal Init-Skript `~/.gradle/init.d/central-mirror.gradle`, das auf `https://maven-central.storage-download.googleapis.com/maven2/` umleitet (nicht ins Repo). Inhalt: `beforeSettings` + `allprojects` → bei jedem `MavenArtifactRepository` mit `repo.maven.apache.org` die URL auf den Spiegel setzen (`repositories.all { … }`).
-- Prüfstände: `npx tsx scripts/eval-{syllables,takes,mix,rhymes}.ts`, `eval-analysis.ts <ordner>` (Testbeats per `gen_test_beats.py`), `eval-separate.ts` (braucht Modell + Testdaten, siehe Kopf der Datei). Playwright: System-`node` benutzen (dort ist `playwright` global), App über `npx vite preview` (Port 4173).
+- Prüfstände: `npx tsx scripts/eval-{syllables,takes,mix,rhymes,studio}.ts`, `eval-analysis.ts <ordner>` (Testbeats per `gen_test_beats.py`), `eval-separate.ts` (braucht Modell + Testdaten, siehe Kopf der Datei). Playwright: System-`node` benutzen (dort ist `playwright` global), App über `npx vite preview` (Port 4173).
 - Signieren lokal: `SONGSTUDIO_KS_PASS` = Zeile 5 aus `SIGNING-KEY-PRIVAT.txt`, Keystore `android/app/songstudio.keystore` (beides nicht im Repo; Backup im Scratchpad, geht mit der Sitzung verloren).
 - Build: `npm run build && npx cap sync android && cd android && ./gradlew assembleDebug`
 
@@ -52,11 +52,13 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | 5 | Mix & Master | **gebaut, wartet auf Nutzer-Test** |
 | 6 | Vocal-Trennung, Export (Song/Spuren, Musik-Ordner), ZIP-Projekt-Export/-Import, Speicherverwaltung, Reime, Loop/Tempo | **gebaut, wartet auf Nutzer-Test** |
 | 7 | Share-Target, Feinschliff, Installationsanleitung APK | **gebaut, wartet auf Nutzer-Test** |
+| 8 | Umbau „Studio“ (Spuren-Ansicht wie BandLab/GarageBand), Abschnitte selbst einteilen, Stumm/Solo, Beat auf anderem Handy | **gebaut, wartet auf Nutzer-Test** |
 
 ## Aktueller Stand
-- Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`, Modus-Schalter oben (BEAT/TEXT/REC/MIX/EXP).
+- Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`. Seit Umbau 21.12.2026: Reiter STUDIO/TEXT/MIX/BEAT/EXPORT + feste Transport-Leiste unten.
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
 - Phase 1 fertig. Phasen 2–7 gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Fehler beheben).
+- 21.12.2026: Umbau „Studio“ (siehe eigener Abschnitt unten) gebaut und in `main`.
 - Alle Phasen 1–7 sind in `main` (21.12.2026 übernommen, alte `claude/*`-Branches sind vollständig enthalten und können gelöscht werden). Nutzer wollte „alle restlichen Phasen auf einmal“ (21.12.2026) → Design-Entscheidungen ohne Rückfrage getroffen, siehe „Entscheidungen Phase 5–7“; auf Wunsch ändern.
 - Branches löschen geht aus der Claude-Sitzung nicht (Proxy sperrt Löschen) → Nutzer löscht sie auf GitHub (Branches-Seite, Papierkorb-Symbol).
 - Nutzer-Entscheidungen Phase 3 (20.12.2026): **Zeilen-Raster** (jede Zeile = ein Takt, Nummer links, Silben rechts) und **Hook als Baustein** (einmal schreiben, in allen Hooks wiederholt, pro Hook auf eigenen Text umschaltbar).
@@ -78,11 +80,37 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - [x] `src/audio/engine.ts` `BeatPlayer`: Start mit 40 ms Vorlauf (`LEAD`) zu fester AudioContext-Zeit (`clock`), `play(from, {preRoll})` erlaubt Start vor dem Zuschnitt (nur Klick), `countInUntil` = Vorzähler-Klicks auch ohne KLICK, `setVocals()` plant Gesangs-Clips pro Durchgang (auch in Schleife, mit 6-ms-Blenden).
 - [x] `src/recording/takes.ts`: `resolveClips` (pro Spur, zuletzt gewählt gewinnt; `exclude` = Bereich der aufnehmenden Spur stumm; `preview` = Take vorhören), `addTake`/`setTakeUsed` (ganz verdeckte Takes werden abgewählt), `detectBounds` (Auftakt nur nach ≥150 ms Pause bis 2 Schläge vorher; Ausklingen bis 1 Schlag nur wenn das Wort endet – sonst würde beim Punch-in Mitgerapptes den alten Take überschreiben).
 - [x] `src/recording/latency.ts`: 8 Klicks über Lautsprecher, Einsatz im Mikro suchen, Median ±4 ms; Einstellung `recLatency` ({ms, source}). Ohne Messung Schätzung aus `baseLatency + outputLatency + Track-latency`.
-- [x] `src/screens/RecScreen.tsx` + `Teleprompter.tsx`: REC/STOP, HÖREN, KLICK, Teleprompter, Pegel (MIKRO AN/AUS), Spuren (rot = Aufnahme, HÖREN/STUMM), Bereich (Abschnitte + GANZER SONG + VON/BIS TAKT), Takes (ANHÖREN, NEHMEN/AKTIV/AKTIV (TEILS), ±10 ms, LÖSCHEN), EINRICHTUNG (Latenz messen/±5). Auto-Stopp 1 Schlag nach Bereichsende; App im Hintergrund → stoppen + speichern; während der Aufnahme Modus/Projekte gesperrt (`studio.recBusy`).
+- [x] (ersetzt durch Studio, siehe Umbau) `src/screens/RecScreen.tsx` + `Teleprompter.tsx`: REC/STOP, HÖREN, KLICK, Teleprompter, Pegel (MIKRO AN/AUS), Spuren (rot = Aufnahme, HÖREN/STUMM), Bereich (Abschnitte + GANZER SONG + VON/BIS TAKT), Takes (ANHÖREN, NEHMEN/AKTIV/AKTIV (TEILS), ±10 ms, LÖSCHEN), EINRICHTUNG (Latenz messen/±5). Auto-Stopp 1 Schlag nach Bereichsende; App im Hintergrund → stoppen + speichern; während der Aufnahme Modus/Projekte gesperrt (`studio.recBusy`).
 - [x] Android: `RECORD_AUDIO` + `MODIFY_AUDIO_SETTINGS` im Manifest (Capacitor fragt bei getUserMedia selbst), `ScreenPlugin.java` hält den Bildschirm während der Aufnahme an (`src/native/screen.ts`, im Browser Wake Lock).
 - [x] Prüfstand `scripts/eval-takes.ts`: 15/15 (Auftakt/Ausklingen, Punch-in, Vorhören, Stumm, Abwählen).
 - [x] Browser-Test (Playwright, Preview-Build, Fake-Mikro): 3 Takes + Punch-in (AKTIV/AKTIV (TEILS)/NEHMEN), Double-Spur, Verwerfen, früh stoppen, Neuladen, BEAT/TEXT mit Spuren, keine Konsolenfehler. **Loopback-Test** (Ausgang → „Mikro“): Latenz gemessen 22 ms (8/8), aufgenommener Beat liegt 0,4 ms neben dem Original.
 - [ ] Nutzer-Test auf dem Handy (Mikro-Berechtigung, Latenz messen, Sync mit Kabel-Kopfhörern, Bildschirm bleibt an)
+
+## Umbau „Studio“ (21.12.2026, Nutzerwunsch, ohne Rückfrage gebaut)
+Nutzer: Layout gefällt nicht mehr; will alle Spuren sehen und einfach Spur + Aufnahme-Taste wie in bekannten Studio-Apps; Abschnitte
+werden manchmal falsch erkannt → selbst einteilen; Aufnehmen mit Kopfhörern klappt nicht → Beat stumm schalten können, Beat läuft
+auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mischpult“ bleibt, nur Aufbau neu.
+- Aufbau: Kopf (Projekt-Taste + Einstellungen) → Reiter **STUDIO/TEXT/MIX/BEAT/EXPORT** → Inhalt → feste Fußleiste `Transport.tsx`
+  (ANFANG/PLAY/REC/LOOP/KLICK + Takt/Zeit/Abschnitt). REC wechselt von überall ins Studio. REC-Reiter + `RecScreen.tsx` entfernt.
+- `src/screens/StudioScreen.tsx` + `studio/Arrange.tsx`: Zeitleiste (Lineal mit Abschnitten = Bereich wählen, Beat-Wellenform, Spuren mit
+  Takes), Spurköpfe mit M/S/● (sticky), Zoom (ganz/32/16/8/4 Takte), MITLAUFEN, TEXT (Teleprompter). Unter der Zeitleiste „Inspector“
+  (`studio/Panels.tsx`) je nach Auswahl: Take (Anhören/Aktiv/Löschen/Verschieben/An Klatscher ausrichten), Spur (Name, Lautstärke,
+  Panorama, Takes, Löschen), Beat, Bereich (+ Abschnitt ändern), Neue Spur, sonst Start (Anleitung, Mikro-Test, Latenz).
+- Spuren dynamisch: `Recording.tracks` ({id, name, role}); alte Projekte: IDs 'main'/'double'/'adlib' (`tracksOf`). Mix pro Spur-ID,
+  fehlende Werte aus der Rollen-Vorgabe der Vorlage (`laneMix`). `MixGraph.laneInput(id)` legt Spuren bei Bedarf an.
+- Stumm/Solo: `Recording.muted`/`solo`, auch 'beat' (`BEAT_ID`); Solo hat Vorrang (`isAudible`). Beat-Stumm über `beatGate` im MixGraph.
+  Export: stumme Stimmen fehlen, Beat ist bei Song/Instrumental immer dabei. Beim Aufnehmen wird SOLO ausgeschaltet.
+- Beat auf anderem Gerät = Beat ausdrücklich M (`beatElsewhere`): Aufnahme ohne Vorzähler ab Playhead, Klick aus, nur Eingangs-Latenz,
+  Mikro nach jeder Aufnahme sofort zu (Android-Telefon-Modus). Beim Stopp `findClap` (erstes lautes, kurzes Ereignis) → `clapShift`
+  legt den Klatscher auf den nächsten Taktanfang (erwartet Beat-Start ~0,4 s nach REC); hörbar erst nach dem Klatscher.
+- Abschnitte selbst einteilen: `src/analysis/sections.ts` (Art, Grenzen, teilen, zusammenlegen, BRIDGE), gespeichert in Sekunden
+  (`analysis.manualSections`), übersteht Korrekturen/Neu-Analyse (`applyManual`). Editor `SectionEditor.tsx` im BEAT-Reiter + im Studio (Bereich).
+- Aufnahme-Logik als Hook `src/recording/useRecorder.ts` auf App-Ebene (Bereich, Vorzähler, Autostopp, Speichern, Meldungen).
+- Prüfstand `scripts/eval-studio.ts` 28/28 (Abschnitte, Klatscher, Spuren/Stumm/Solo). Browser-Test (Playwright, Fake-Mikro): Bereich wählen,
+  Aufnahme, Beat stumm + Klatscher-Aufnahme, neue Spur, Solo, Take ziehen (auch schnell), Abschnitt ändern, Mix M/S, Export MP3 (−14,2 LUFS)
+  + Spuren-ZIP, Spur löschen, Neuladen – keine Konsolenfehler.
+- Offen/Idee: Bluetooth bleibt evtl. im Telefon-Modus solange das Mikro offen ist (WebView setzt MODE_IN_COMMUNICATION) → falls nötig
+  nativ `AudioManager.setMode(MODE_NORMAL)` + Latenz per Mitklatschen messen. Nutzer fragen: Bluetooth oder Kabel, was genau passiert?
 
 ## Entscheidungen Phase 5–7 (ohne Rückfrage, änderbar)
 - MIX: 4 Vorlagen CLEAN/TRAP/OLDSCHOOL/MELODIC; jede Regler-Änderung → „· GEÄNDERT“ (preset 'custom', `basePreset` bleibt). Kanäle Beat/Haupt/Double/Adlib mit Fader −24…+6 dB; Effekte pro Spur als Fader (keine Drehregler: auf dem Handy besser bedienbar). Autotune AUS/SANFT/HART nach Tonart der Analyse (sonst chromatisch).
@@ -172,7 +200,8 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - `src/screens/AnalysisPanel.tsx` Analyse-Feld im BEAT-Modus
 - `src/lyrics/` Songtext (`layout.ts` Blöcke/Baustein/Export, `syllables.ts` Silbenzähler), `src/screens/TextScreen.tsx` TEXT-Modus
 - `scripts/eval-syllables.ts` Prüfstand Silbenzähler
-- `src/recording/` Aufnahme (`mic.ts` Mikro + Worklet, `latency.ts` Messung, `takes.ts` Takes/Spuren/Auftakt, `wav.ts`), `src/screens/RecScreen.tsx` + `Teleprompter.tsx` REC-Modus, `src/native/screen.ts` Bildschirm an
+- `src/recording/` Aufnahme (`mic.ts` Mikro + Worklet, `latency.ts` Messung, `takes.ts` Takes/Spuren/Stumm/Solo/Auftakt, `clap.ts` Klatscher, `useRecorder.ts` Aufnahme-Ablauf, `wav.ts`), `src/screens/StudioScreen.tsx` + `studio/Arrange.tsx` + `studio/Panels.tsx` + `Teleprompter.tsx` Studio, `Transport.tsx` Fußleiste, `src/native/screen.ts` Bildschirm an
+- `src/analysis/sections.ts` + `src/screens/SectionEditor.tsx` Abschnitte selbst einteilen; `scripts/eval-studio.ts`
 - `scripts/eval-takes.ts` Prüfstand Takes
 - `src/mix/` Mischpult (graph, worklet, presets, render), `src/dsp/` Autotune/Tempo/Lautheit (+ worker/client), `src/screens/MixScreen.tsx`, `scripts/eval-mix.ts`
 - `src/export/` (encode/worker/wav/backup), `src/screens/ExportScreen.tsx`, `src/native/files.ts` (Musik-Ordner/Teilen), `src/native/share.ts` (Teilen-Ziel)
@@ -180,7 +209,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - `src/storage/cleanup.ts` Speicherverwaltung
 - `src/lyrics/rhymes.ts` + `rhymeLoader.ts`, `src/screens/RhymePanel.tsx`, `public/reime/`, `scripts/eval-rhymes.ts`
 - `scripts/gen_test_beats.py` + `scripts/eval-analysis.ts` Prüfstand (DEBUG=1 für Zwischenwerte, CUT=s für Anschnitt)
-- `src/screens/` Beat, Projekte, Einstellungen, Platzhalter; `src/ui/` Bedienelemente, Wellenform, Icons
+- `src/screens/` Beat, Projekte, Einstellungen; `src/ui/` Bedienelemente, Wellenform, Icons
 - `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin + ScreenPlugin + ExportPlugin + ModelPlugin + SharePlugin
 - Signatur: Schlüssel NIE ins Repo (Repo ist öffentlich). CI holt ihn aus Secrets `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`; ohne Secrets signiert Gradle mit zufälligem Debug-Schlüssel (dann kein Update über alte APK möglich). Lokal: `android/app/songstudio.keystore` + Env `SONGSTUDIO_KS_PASS` (beides gitignored/nicht im Repo).
 
@@ -212,6 +241,7 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Repo ist öffentlich – soll es privat werden? (empfohlen für private App)
 - Bitte APK auf dem Handy testen: Datei-Import, YouTube-Link, Neustart der App (bleibt das Projekt?)
 - Phase 3 testen: Schreiben mit Handy-Tastatur (springt Enter in die nächste Zeile?), stimmen die Silben ungefähr, Hook-Baustein verständlich?
+- Umbau Studio testen: Gefällt der neue Aufbau? Spur hinzufügen, M/S, Take ziehen, Abschnitte selbst einteilen, Beat auf anderem Handy + Klatscher. Kopfhörer: Bluetooth oder Kabel? Was genau passiert (kein Ton, schlechter Ton, Takes verschoben)?
 - Phase 4 testen: Mikro-Erlaubnis, LATENZ MESSEN (welcher Wert?), mit Kabel-Kopfhörern aufnehmen – liegt der Take auf dem Beat? Teleprompter gut lesbar? Bleibt der Bildschirm an?
 - Phase 5 testen: Klingen die Vorlagen gut? Autotune zu stark/schwach? Ist der Export laut genug (−14 oder −10 LUFS)?
 - Phase 6 testen: Export → IN MUSIK SPEICHERN (im Musik-Player zu finden?), TEILEN (WhatsApp/Drive), Sicherung in Drive + wieder laden, VOCALS ENTFERNEN (Dauer? Qualität?), Tempo, Reime.

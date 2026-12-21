@@ -190,7 +190,7 @@ export function SettingsScreen({ studio, onClose }: { studio: Studio; onClose: (
           <Cleanup studio={studio} onDone={() => setTick((t) => t + 1)} />
           <ModelInfo />
           <p className="m-0 text-[13px] leading-snug text-mute">
-            Projekt als ZIP sichern: Modus EXP → PROJEKT SICHERN. Laden: PROJEKTE → SICHERUNG LADEN.
+            Projekt als ZIP sichern: Reiter EXPORT → PROJEKT SICHERN. Laden: PROJEKTE → SICHERUNG LADEN.
           </p>
         </section>
 

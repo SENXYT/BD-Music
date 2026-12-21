@@ -7,16 +7,28 @@ import { encodeWavChannels } from '../export/wav'
 import { prepareModels, separateBuffer } from '../separate/client'
 import { downloadModel, modelInstalled, readModels } from '../separate/models'
 import { takeGain } from '../mix/graph'
-import { normalizeMix } from '../mix/presets'
+import { laneMix, normalizeMix } from '../mix/presets'
 import { restoreBackup } from '../export/backup'
 import { downloadLink, linkImportAvailable, type LinkProgress } from '../import/linkImport'
 import { emptyLyrics, setText } from '../lyrics/layout'
 import { deleteSharedFile, findUrl, readSharedFile, type SharedItem } from '../native/share'
-import { addTake as addTakeTo, emptyRecording, resolveClips, setTakeUsed, type VocalOpts } from '../recording/takes'
+import { applyManual } from '../analysis/sections'
+import {
+  BEAT_ID,
+  addTake as addTakeTo,
+  emptyRecording,
+  isAudible,
+  newTrack,
+  resolveClips,
+  setTakeUsed,
+  tracksOf,
+  type VocalOpts,
+} from '../recording/takes'
 import {
   getStorage,
   newId,
   type AnalysisOverrides,
+  type BeatAnalysis,
   type BeatInfo,
   type Lyrics,
   type MixSettings,
@@ -24,6 +36,8 @@ import {
   type Recording,
   type Take,
   type VocalLane,
+  type VocalRole,
+  type VocalTrack,
   type ProjectSummary,
   type StorageBackend,
 } from '../storage'
@@ -664,7 +678,11 @@ export function useStudio() {
         if (run !== analysisRun.current) return
         // Projekt könnte inzwischen gewechselt sein
         if (projectRef.current?.id !== p.id || projectRef.current.beat?.fileId !== job.fileId) return
-        updateProject((cur) => ({ ...cur, analysis: result }))
+        // selbst eingeteilte Abschnitte bleiben (an derselben Stelle im Beat)
+        updateProject((cur) => {
+          const prev = cur.analysis?.fileId === job.fileId ? cur.analysis.manualSections : undefined
+          return { ...cur, analysis: applyManual(result, prev) }
+        })
         setAnalysisState(null)
       } catch (e) {
         if (run === analysisRun.current) setAnalysisState({ stage: 'error', message: (e as Error).message })
@@ -684,6 +702,21 @@ export function useStudio() {
     },
     [analyze],
   )
+
+  /** Abschnitte selbst einteilen (null = zurück zur automatischen Erkennung) */
+  const setAnalysis = useCallback(
+    (fn: (a: BeatAnalysis) => BeatAnalysis) =>
+      updateProject((p) => (p.analysis ? { ...p, analysis: fn(p.analysis) } : p)),
+    [updateProject],
+  )
+
+  const resetSections = useCallback(() => {
+    const a = projectRef.current?.analysis
+    if (!a) return
+    // Einteilung vergessen und automatisch neu auswerten (schnell, Merkmale sind im Zwischenspeicher)
+    updateProject((p) => (p.analysis ? { ...p, analysis: { ...p.analysis, manualSections: undefined } } : p))
+    void analyze(a.overrides ?? {}, true)
+  }, [updateProject, analyze])
 
   const commitProject = useCallback(() => {
     if (projectRef.current) void save(projectRef.current)
@@ -786,6 +819,8 @@ export function useStudio() {
     const rec = p?.recording
     const clips = rec ? resolveClips(rec, vocalOpts.current) : []
     const mix = normalizeMix(p?.mix)
+    const tracks = tracksOf(rec)
+    const trackFor = (id: string) => tracks.find((t) => t.id === id) ?? { id, role: 'main' as const }
     const sc = scaleOf(p)
     const ready: VocalClip[] = []
     const missing: Promise<unknown>[] = []
@@ -796,7 +831,7 @@ export function useStudio() {
         continue
       }
       let buffer = raw
-      const mode = mix.lanes[c.lane].fx.autotune
+      const mode = laneMix(mix, trackFor(c.lane)).fx.autotune
       if (mode !== 'off') {
         const tuned = tunedBuffers.current.get(tuneKey(c.fileId, mode, sc))
         if (tuned) buffer = tuned
@@ -813,7 +848,7 @@ export function useStudio() {
     }
   }, [player, loadTake, tunedFor])
 
-  /** Alle hörbaren Takes fertig geladen (inkl. Autotune) – für den Export */
+  /** Alle hörbaren Takes fertig geladen (inkl. Autotune) – für den Export. `lanes` = nur diese Spuren (auch wenn stumm). */
   const collectClips = useCallback(
     async (lanes?: VocalLane[]): Promise<VocalClip[]> => {
       const p = projectRef.current
@@ -822,11 +857,12 @@ export function useStudio() {
       const mix = normalizeMix(p.mix)
       const sc = scaleOf(p)
       const out: VocalClip[] = []
-      for (const c of resolveClips(rec, {})) {
+      const tracks = tracksOf(rec)
+      for (const c of resolveClips(rec, {}, !!lanes)) {
         if (lanes && !lanes.includes(c.lane)) continue
         const raw = await loadTake(c.fileId)
         if (!raw) continue
-        const mode = mix.lanes[c.lane].fx.autotune
+        const mode = laneMix(mix, tracks.find((t) => t.id === c.lane) ?? { id: c.lane, role: 'main' }).fx.autotune
         const buffer = mode === 'off' ? raw : ((await tunedFor(c.fileId, raw, mode, sc)) ?? raw)
         out.push({ buffer, start: c.start, from: c.from, to: c.to, lane: c.lane, gain: takeGain(c.peak) })
       }
@@ -856,14 +892,21 @@ export function useStudio() {
   // Mix-Einstellungen an die Wiedergabe (wirkt in allen Modi)
   const mixSettings = useMemo(() => normalizeMix(project?.mix), [project?.mix])
   const bpm = project?.analysis && project.beat && project.analysis.fileId === project.beat.fileId ? project.analysis.bpm : null
+  const recording = project?.recording
+  const tracks = useMemo(() => tracksOf(recording), [recording])
   useEffect(() => {
-    player.setMix(mixSettings, bpm)
-  }, [player, mixSettings, bpm])
+    player.setMix(mixSettings, bpm, tracks)
+  }, [player, mixSettings, bpm, tracks])
+
+  // Beat stumm/solo
+  const beatAudible = isAudible(recording, BEAT_ID)
+  useEffect(() => {
+    player.setBeatAudible(beatAudible)
+  }, [player, beatAudible])
 
   // Takes geändert (aufgenommen, gewählt, gelöscht, stumm) oder Autotune/Tonart: neu an den Player
-  const recording = project?.recording
   const sc = scaleOf(project)
-  const tuneSig = `${mixSettings.lanes.main.fx.autotune}${mixSettings.lanes.double.fx.autotune}${mixSettings.lanes.adlib.fx.autotune}|${sc.tonic}${sc.mode}`
+  const tuneSig = `${tracks.map((t) => laneMix(mixSettings, t).fx.autotune).join('')}|${sc.tonic}${sc.mode}`
   useEffect(() => {
     refreshVocals()
   }, [recording, projectId, tuneSig, refreshVocals])
@@ -878,8 +921,8 @@ export function useStudio() {
   )
 
   const updateRecording = useCallback(
-    (fn: (r: Recording) => Recording) => {
-      updateProject((p) => ({ ...p, recording: fn(p.recording ?? emptyRecording()) }))
+    (fn: (r: Recording) => Recording, persist = true) => {
+      updateProject((p) => ({ ...p, recording: fn(p.recording ?? emptyRecording()) }), persist)
     },
     [updateProject],
   )
@@ -890,7 +933,7 @@ export function useStudio() {
       const s = storageRef.current
       const p = projectRef.current
       if (!s || !p) throw new Error('Kein Projekt offen.')
-      const laneName = { main: 'haupt', double: 'double', adlib: 'adlib' }[take.lane]
+      const laneName = (tracksOf(p.recording).find((t) => t.id === take.lane)?.name ?? 'spur').toLowerCase().replace(/[^a-z0-9äöü]+/g, '-')
       const stored = await s.putFile(
         { id: newId(), projectId: p.id, kind: 'take', name: `${laneName}-take-${take.no}.wav`, mime: 'audio/wav' },
         wav,
@@ -920,25 +963,90 @@ export function useStudio() {
     [updateRecording],
   )
 
-  /** Take zeitlich verschieben (Feinkorrektur, wenn er zu früh/spät klingt). */
+  /** Take zeitlich verschieben (wenn er zu früh/spät klingt). `persist=false` beim Ziehen. */
   const nudgeTake = useCallback(
-    (id: string, seconds: number) =>
-      updateRecording((r) => ({
-        ...r,
-        takes: r.takes.map((t) =>
-          t.id === id ? { ...t, start: t.start + seconds, in: t.in + seconds, out: t.out + seconds } : t,
-        ),
-      })),
+    (id: string, seconds: number, persist = true) =>
+      updateRecording(
+        (r) => ({
+          ...r,
+          takes: r.takes.map((t) =>
+            t.id === id ? { ...t, start: t.start + seconds, in: t.in + seconds, out: t.out + seconds } : t,
+          ),
+        }),
+        persist,
+      ),
     [updateRecording],
   )
 
+  /** Spur (oder 'beat') stumm schalten */
   const setLaneMuted = useCallback(
-    (lane: VocalLane, muted: boolean) =>
+    (lane: string, muted: boolean) =>
       updateRecording((r) => ({
         ...r,
         muted: muted ? [...r.muted.filter((l) => l !== lane), lane] : r.muted.filter((l) => l !== lane),
       })),
     [updateRecording],
+  )
+
+  /** Spur (oder 'beat') auf Solo: dann hört man nur Solo-Spuren */
+  const setLaneSolo = useCallback(
+    (lane: string, solo: boolean) =>
+      updateRecording((r) => {
+        const cur = r.solo ?? []
+        return { ...r, solo: solo ? [...cur.filter((l) => l !== lane), lane] : cur.filter((l) => l !== lane) }
+      }),
+    [updateRecording],
+  )
+
+  /** Neue Gesangs-Spur anlegen (ans Ende) */
+  const addTrack = useCallback(
+    (role: VocalRole): VocalTrack | null => {
+      const rec = projectRef.current?.recording ?? emptyRecording()
+      const list = tracksOf(rec)
+      const t = newTrack(list, role)
+      updateRecording((r) => ({ ...r, tracks: [...tracksOf(r), t] }))
+      return t
+    },
+    [updateRecording],
+  )
+
+  const renameTrack = useCallback(
+    (id: string, name: string) => {
+      const clean = name.trim().toUpperCase().slice(0, 16)
+      if (!clean) return
+      updateRecording((r) => ({ ...r, tracks: tracksOf(r).map((t) => (t.id === id ? { ...t, name: clean } : t)) }))
+    },
+    [updateRecording],
+  )
+
+  /** Spur mit allen Takes löschen */
+  const deleteTrack = useCallback(
+    async (id: string) => {
+      const p = projectRef.current
+      if (!p) return
+      const gone = (p.recording?.takes ?? []).filter((t) => t.lane === id)
+      updateProject((x) => {
+        const r = x.recording ?? emptyRecording()
+        const lanes = { ...(x.mix?.lanes ?? {}) }
+        delete lanes[id]
+        return {
+          ...x,
+          recording: {
+            ...r,
+            takes: r.takes.filter((t) => t.lane !== id),
+            tracks: tracksOf(r).filter((t) => t.id !== id),
+            muted: r.muted.filter((l) => l !== id),
+            solo: (r.solo ?? []).filter((l) => l !== id),
+          },
+          mix: x.mix ? { ...x.mix, lanes } : x.mix,
+        }
+      })
+      for (const t of gone) {
+        takeBuffers.current.delete(t.fileId)
+        await storageRef.current?.deleteFile(t.fileId)
+      }
+    },
+    [updateProject],
   )
 
   return {
@@ -954,6 +1062,8 @@ export function useStudio() {
     clearAnalysisState: () => setAnalysisState(null),
     analyze,
     correctAnalysis,
+    setAnalysis,
+    resetSections,
     openProject,
     createProject,
     deleteProject,
@@ -993,6 +1103,11 @@ export function useStudio() {
     chooseTake,
     nudgeTake,
     setLaneMuted,
+    setLaneSolo,
+    tracks,
+    addTrack,
+    renameTrack,
+    deleteTrack,
   }
 }
 

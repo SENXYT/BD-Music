@@ -1,31 +1,58 @@
 import { useEffect, useRef, useState } from 'react'
+import { isStale } from './analysis/flow'
 import { onShared } from './native/share'
+import { useRecorder } from './recording/useRecorder'
 import { BeatScreen } from './screens/BeatScreen'
-import { MixScreen } from './screens/MixScreen'
 import { ExportScreen } from './screens/ExportScreen'
-import { RecScreen } from './screens/RecScreen'
+import { MixScreen } from './screens/MixScreen'
 import { ProjectsScreen } from './screens/ProjectsScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
+import { StudioScreen } from './screens/StudioScreen'
 import { TextScreen } from './screens/TextScreen'
+import { Transport } from './screens/Transport'
 import { useStudio } from './state/useStudio'
 import { IconFolder, IconMenu } from './ui/icons'
 
-type Mode = 'beat' | 'text' | 'rec' | 'mix' | 'exp'
-const MODES: { id: Mode; label: string }[] = [
-  { id: 'beat', label: 'BEAT' },
+type Tab = 'studio' | 'text' | 'mix' | 'beat' | 'exp'
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'studio', label: 'STUDIO' },
   { id: 'text', label: 'TEXT' },
-  { id: 'rec', label: 'REC' },
   { id: 'mix', label: 'MIX' },
-  { id: 'exp', label: 'EXP' },
+  { id: 'beat', label: 'BEAT' },
+  { id: 'exp', label: 'EXPORT' },
 ]
 
 export default function App() {
   const studio = useStudio()
-  const [mode, setMode] = useState<Mode>('beat')
+  const rec = useRecorder(studio)
+  const [tab, setTabState] = useState<Tab>('studio')
+  const [mixChannel, setMixChannel] = useState<string | null>(null)
   const [overlay, setOverlay] = useState<null | 'projects' | 'settings'>(null)
+  const mainRef = useRef<HTMLElement>(null)
   const studioRef = useRef(studio)
   studioRef.current = studio
   const ready = !!studio.storage
+  const { player, project } = studio
+
+  const setTab = (t: Tab) => {
+    // Übe-Tempo nur in TEXT/BEAT; Studio, Mix und Export immer im Originaltempo
+    if (t === 'studio' || t === 'mix' || t === 'exp') void studio.setTempo(1)
+    if (t !== 'studio' && rec.micOpen && !rec.busy) rec.closeMic()
+    setTabState(t)
+  }
+
+  // Neuer Reiter beginnt oben
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0)
+  }, [tab])
+
+  // Klick-Raster passend zur aktuellen Analyse (für alle Ansichten)
+  const beat = project?.beat
+  const raw = project?.analysis
+  const fresh = raw && beat && raw.fileId === beat.fileId && !isStale(raw, beat) ? raw : null
+  useEffect(() => {
+    player.setClick(player.clickOn, fresh ? { firstDownbeat: fresh.firstDownbeat, period: fresh.beatPeriod, beatsPerBar: fresh.beatsPerBar } : null)
+  }, [player, fresh])
 
   // Inhalte aus dem Android-Teilen-Menü (YouTube-Link, Audio, Songtext, Projekt-ZIP)
   useEffect(() => {
@@ -35,7 +62,7 @@ export default function App() {
       if (st.recBusy) return
       setOverlay(null)
       const m = await st.handleShared(item)
-      if (m) setMode(m)
+      if (m) setTabState(m)
     })
   }, [ready])
 
@@ -43,83 +70,102 @@ export default function App() {
     return <div className="p-6 text-[17px] text-warn">{studio.fatal}</div>
   }
 
-  if (overlay === 'projects') return <Shell><ProjectsScreen studio={studio} onClose={() => setOverlay(null)} /></Shell>
-  if (overlay === 'settings') return <Shell><SettingsScreen studio={studio} onClose={() => setOverlay(null)} /></Shell>
+  if (overlay === 'projects')
+    return (
+      <Shell>
+        <ProjectsScreen studio={studio} onClose={() => setOverlay(null)} />
+      </Shell>
+    )
+  if (overlay === 'settings')
+    return (
+      <Shell>
+        <SettingsScreen studio={studio} onClose={() => setOverlay(null)} />
+      </Shell>
+    )
+
+  const locked = studio.recBusy || rec.busy
 
   return (
     <Shell>
-      <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-[10px]">
+      <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-[8px]">
         <button
           type="button"
           onClick={() => setOverlay('projects')}
-          disabled={studio.recBusy}
-          className="min-w-0 text-left"
+          disabled={locked}
+          className="flex min-w-0 items-center gap-2 text-left disabled:opacity-60"
           aria-label="Projekte öffnen"
         >
-          <h1 className="m-0 truncate text-[26px] font-extrabold uppercase leading-none tracking-[0.04em]">
-            {studio.project?.name ?? (studio.storage ? 'Kein Projekt' : '…')}
-          </h1>
-        </button>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            aria-label="Projekte"
-            onClick={() => setOverlay('projects')}
-            disabled={studio.recBusy}
-            className="flex h-11 w-11 disabled:opacity-40 items-center justify-center rounded-hw border border-line bg-panel"
-          >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-hw border border-line bg-panel">
             <IconFolder size={20} />
-          </button>
-          <button
-            type="button"
-            aria-label="Einstellungen"
-            onClick={() => setOverlay('settings')}
-            disabled={studio.recBusy}
-            className="flex h-11 w-11 disabled:opacity-40 items-center justify-center rounded-hw border border-line bg-panel"
-          >
-            <IconMenu size={20} />
-          </button>
-        </div>
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="font-mono text-[10px] tracking-[0.12em] text-mute">PROJEKT</span>
+            <h1 className="m-0 truncate text-[22px] font-extrabold uppercase leading-none tracking-[0.04em]">
+              {project?.name ?? (studio.storage ? 'Kein Projekt' : '…')}
+            </h1>
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label="Einstellungen"
+          onClick={() => setOverlay('settings')}
+          disabled={locked}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-hw border border-line bg-panel disabled:opacity-40"
+        >
+          <IconMenu size={20} />
+        </button>
       </header>
 
-      <nav aria-label="Modus" className="mx-4 mt-[10px] grid grid-cols-5 overflow-hidden rounded-hw border border-line">
-        {MODES.map((m, i) => {
-          const active = m.id === mode
+      <nav aria-label="Ansicht" className="grid grid-cols-5 border-b border-line">
+        {TABS.map((m, i) => {
+          const active = m.id === tab
           return (
             <button
               key={m.id}
               type="button"
               aria-current={active ? 'page' : undefined}
-              onClick={() => {
-                // Übe-Tempo nur in BEAT/TEXT; Aufnahme, Mix und Export immer im Originaltempo
-                if (m.id === 'rec' || m.id === 'mix' || m.id === 'exp') void studio.setTempo(1)
-                setMode(m.id)
-              }}
-              disabled={studio.recBusy && !active}
-              className={`flex h-11 disabled:opacity-40 items-center justify-center gap-[5px] text-[16px] tracking-[0.08em] ${
+              onClick={() => setTab(m.id)}
+              disabled={locked && !active}
+              className={`flex h-11 items-center justify-center gap-[5px] text-[15px] tracking-[0.06em] disabled:opacity-40 ${
                 i > 0 ? 'border-l border-line' : ''
-              } ${active ? 'bg-sig font-extrabold text-ink' : 'font-bold text-dim'}`}
+              } ${active ? 'border-b-[3px] border-b-sig bg-panel font-extrabold text-sig' : 'font-bold text-dim'}`}
             >
-              {m.id === 'rec' && <span className="h-[7px] w-[7px] rounded-full bg-rec" />}
               {m.label}
             </button>
           )
         })}
       </nav>
 
-      <main className="flex-1 overflow-y-auto">
-        {mode === 'beat' && <BeatScreen studio={studio} />}
-        {mode === 'text' && <TextScreen studio={studio} />}
-        {mode === 'rec' && <RecScreen studio={studio} />}
-        {mode === 'mix' && <MixScreen studio={studio} />}
-        {mode === 'exp' && <ExportScreen studio={studio} />}
+      <main ref={mainRef} className="flex-1 overflow-y-auto">
+        {tab === 'studio' && (
+          <StudioScreen
+            studio={studio}
+            rec={rec}
+            onGoto={(t, ch) => {
+              if (t === 'mix') setMixChannel(ch ?? null)
+              setTab(t)
+            }}
+          />
+        )}
+        {tab === 'text' && <TextScreen studio={studio} rec={rec} />}
+        {tab === 'mix' && <MixScreen studio={studio} initialChannel={mixChannel} />}
+        {tab === 'beat' && <BeatScreen studio={studio} />}
+        {tab === 'exp' && <ExportScreen studio={studio} />}
       </main>
+
+      <Transport
+        studio={studio}
+        rec={rec}
+        onRec={() => {
+          // Aufnehmen geht im Studio (dort sind Spuren und Teleprompter)
+          if (tab !== 'studio') setTab('studio')
+          void rec.start()
+        }}
+      />
     </Shell>
   )
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="safe-top safe-bottom mx-auto flex h-full max-w-[560px] flex-col bg-ink">{children}</div>
-  )
+  return <div className="safe-top safe-bottom mx-auto flex h-full max-w-[560px] flex-col bg-ink">{children}</div>
 }

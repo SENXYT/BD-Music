@@ -8,7 +8,7 @@ import { encodeWavChannels } from '../export/wav'
 import { LOUDNESS_TARGETS } from '../mix/presets'
 import { renderMaster } from '../mix/render'
 import { downloadBlob, nativeFiles, safeFileName, saveToDevice, shareStored } from '../native/files'
-import { LANES } from '../recording/takes'
+import { BEAT_ID, isAudible } from '../recording/takes'
 import type { Studio } from '../state/useStudio'
 import { formatBytes, newId, type StoredFile, type VocalLane } from '../storage'
 import { SectionLabel, Segmented } from '../ui/controls'
@@ -23,7 +23,6 @@ const CONTENT: { id: Content; label: string }[] = [
 ]
 
 const SUFFIX: Record<Content, string> = { song: '', vocals: ' - Acapella', beat: ' - Instrumental' }
-const LANE_FILE: Record<VocalLane, string> = { main: 'Haupt', double: 'Double', adlib: 'Adlib' }
 
 interface Progress {
   step: string
@@ -98,9 +97,16 @@ export function ExportScreen({ studio }: { studio: Studio }) {
 
   const beat = project.beat
   const takes = project.recording?.takes.filter((t) => t.usedAt != null) ?? []
-  const muted = project.recording?.muted ?? []
-  const lanesWithTakes = LANES.filter((l) => takes.some((t) => t.lane === l.id)).map((l) => l.id)
-  const audibleLanes = lanesWithTakes.filter((l) => !muted.includes(l))
+  const rec = project.recording
+  const tracks = studio.tracks
+  const lanesWithTakes = tracks.filter((l) => takes.some((t) => t.lane === l.id)).map((l) => l.id)
+  // Stumm/Solo aus dem Studio gilt auch hier (der Beat ist beim Export immer dabei)
+  const audibleLanes = lanesWithTakes.filter((l) => isAudible(rec, l))
+  const trackName = (id: VocalLane) => {
+    const n = tracks.find((t) => t.id === id)?.name ?? 'Spur'
+    return n.charAt(0) + n.slice(1).toLowerCase()
+  }
+  const beatMuted = !isAudible(rec, BEAT_ID)
   const target = studio.mix.master.target
   const targetInfo = LOUDNESS_TARGETS.find((t) => t.id === target)
   const baseName = safeFileName(project.name)
@@ -108,9 +114,9 @@ export function ExportScreen({ studio }: { studio: Studio }) {
   const canExport =
     !!beat && !!audio && (content === 'beat' || audibleLanes.length > 0) && !busy && !studio.recBusy
   const why = !beat
-    ? 'Erst einen Beat laden (Modus BEAT).'
+    ? 'Erst einen Beat laden (Reiter BEAT).'
     : content !== 'beat' && !audibleLanes.length
-      ? 'Noch keine hörbaren Takes – im Modus REC aufnehmen (oder Spuren im MIX auf AN stellen).'
+      ? 'Noch keine hörbaren Takes – im STUDIO aufnehmen (oder stumme Spuren mit M wieder anschalten).'
       : null
 
   /** Song/Gesang/Instrumental berechnen, kodieren und im App-Speicher ablegen */
@@ -133,6 +139,7 @@ export function ExportScreen({ studio }: { studio: Studio }) {
           mix: studio.mix,
           bpm: project.analysis?.bpm ?? null,
           include: { beat: content !== 'vocals', lanes },
+          tracks,
           tail: content === 'beat' ? 0.3 : 1.5,
         },
         content === 'vocals' ? null : target,
@@ -167,7 +174,7 @@ export function ExportScreen({ studio }: { studio: Studio }) {
       })
       const jobs: { name: string; beat: boolean; lanes: VocalLane[] }[] = [
         { name: 'Beat', beat: true, lanes: [] },
-        ...lanesWithTakes.map((l) => ({ name: LANE_FILE[l], beat: false, lanes: [l] })),
+        ...lanesWithTakes.map((l, i) => ({ name: `${String(i + 1).padStart(2, '0')} ${trackName(l)}`, beat: false, lanes: [l] })),
       ]
       let duration = 0
       for (let i = 0; i < jobs.length; i++) {
@@ -182,6 +189,7 @@ export function ExportScreen({ studio }: { studio: Studio }) {
             mix: studio.mix,
             bpm: project.analysis?.bpm ?? null,
             include: { beat: j.beat, lanes: j.lanes },
+            tracks,
             tail: 1.5,
           },
           null,
@@ -314,6 +322,9 @@ export function ExportScreen({ studio }: { studio: Studio }) {
           EXPORTIEREN
         </button>
         {why && <p className="m-0 text-[15px] text-warn">{why}</p>}
+        {!why && beatMuted && content === 'song' && (
+          <p className="m-0 text-[14px] leading-snug text-mute">Der Beat ist im Studio stumm geschaltet – im Export ist er trotzdem dabei.</p>
+        )}
         {busy && (
           <div className="flex flex-col gap-1" role="status">
             <div className="flex justify-between font-mono text-[12px]">

@@ -4,7 +4,7 @@ import type { LyricBlock } from '../lyrics/layout'
 import type { BeatAnalysis } from '../storage/types'
 
 /**
- * Teleprompter im REC-Modus: aktueller Takt groß, davor klein, danach mittel/klein.
+ * Teleprompter beim Aufnehmen (Studio): aktueller Takt groß, davor klein, danach mittel/klein.
  * Darunter Schlag-Kästchen, die im Takt aufleuchten. Vor dem Bereich: Vorzähler.
  */
 export function Teleprompter(props: {

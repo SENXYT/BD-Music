@@ -1,6 +1,6 @@
 /**
  * Songtext im Takt-Raster: baut aus Analyse (Abschnitte, Takte) und gespeichertem
- * Text die Blöcke, die der TEXT-Modus anzeigt. Auch für Teleprompter (Phase 4) gedacht.
+ * Text die Blöcke, die der Reiter TEXT anzeigt. Auch für den Teleprompter im Studio.
  */
 import type { BeatAnalysis, Lyrics, SectionKind } from '../storage/types'
 

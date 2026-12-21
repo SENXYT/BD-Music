@@ -3,6 +3,12 @@
 Deine private App zum Songs-Bauen: Beat laden, analysieren, Text im Takt schreiben, aufnehmen, mixen und exportieren.
 Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein Server, deine Daten bleiben auf dem Gerät.
 
+## Aufbau der App (neu, wie bekannte Studio-Apps)
+
+- **Oben:** Projektname (antippen = Projekte) und Einstellungen.
+- **Reiter:** **STUDIO** (alle Spuren, aufnehmen) · **TEXT** (schreiben) · **MIX** · **BEAT** (laden, analysieren, Abschnitte) · **EXPORT**.
+- **Unten immer gleich:** ANFANG · PLAY · **REC** · LOOP · KLICK und die Position (Takt, Zeit, Abschnitt). REC springt von überall ins Studio und nimmt auf.
+
 ## Stand: alle 7 Phasen gebaut – jetzt testen auf dem Handy
 
 | Funktion | Status |
@@ -15,16 +21,19 @@ Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein S
 | Speicheranzeige in den Einstellungen | fertig |
 | Beat-Analyse: BPM, Tonart, Taktart, Takte, Sekunden pro Takt | fertig, bitte mit echten Beats testen |
 | Struktur (Intro / Part / Hook / Outro), Einstieg, Silben pro Takt | fertig, bitte testen |
+| Abschnitte selbst einteilen (Art ändern, Grenzen verschieben, teilen, zusammenlegen, Bridge) | neu, bitte testen |
 | Korrekturen: Tempo ½× / 2×, Takt 1 früher/später, 4/4 ↔ 3/4, Klick zum Prüfen | fertig |
 | Text schreiben im Takt-Raster (eine Zeile = ein Takt), Silbenzähler, Hook-Baustein | fertig, bitte testen |
-| Aufnahme mit Teleprompter, Vorzähler, Takes, Punch-in, 3 Spuren (Haupt/Double/Adlib) | fertig, bitte testen |
+| Studio: alle Spuren untereinander, beliebig viele Spuren (+ SPUR), M (stumm) / S (solo) auch für den Beat, Takes ziehen | neu, bitte testen |
+| Aufnahme mit Teleprompter, Vorzähler, Takes, Punch-in | fertig, bitte testen |
+| Aufnehmen mit Beat auf einem anderen Handy (Beat hier stumm, Klatscher richtet den Take aus) | neu, bitte testen |
 | Mix & Master: Vorlagen, Lautstärke/Panorama pro Spur, EQ, Kompressor, De-Esser, Hall, Echo, Autotune, Lautheit −14/−10 LUFS | fertig, bitte testen |
 | Export: ganzer Song, nur Gesang, Instrumental (MP3/WAV), Spuren einzeln, in den Musik-Ordner, Teilen | fertig, bitte testen |
 | Projekt-Sicherung als ZIP (z.B. Google Drive) und wieder laden | fertig, bitte testen |
 | Speicher aufräumen (alte Takes, Exporte, Reste) | fertig |
 | Vocals entfernen (Instrumental aus einem Song) | fertig, bitte testen (lädt einmalig ~35 MB) |
 | Tempo zum Üben (70–120 %, Tonhöhe bleibt) | fertig |
-| Reimvorschläge im TEXT-Modus | fertig |
+| Reimvorschläge im Reiter TEXT | fertig |
 | Teilen aus anderen Apps (YouTube-Link, Audio, Text, ZIP → Song-Studio) | fertig, bitte testen |
 
 ## App aufs Handy (Android)
@@ -50,12 +59,12 @@ Damit sich neue Versionen als **Update** installieren lassen (ohne Datenverlust)
 4. Tippe auf **Installieren**. Falls „Play Protect“ warnt: **Trotzdem installieren** (die App ist nicht im Play Store, darum kommt die Warnung).
 
 **Updates:** Lade einfach die neue APK herunter und installiere sie über die alte. Deine Projekte bleiben erhalten.
-**Achtung:** Wenn du die App *deinstallierst*, sind alle Projekte weg. Mach vorher eine Sicherung (EXP → PROJEKT SICHERN).
+**Achtung:** Wenn du die App *deinstallierst*, sind alle Projekte weg. Mach vorher eine Sicherung (EXPORT → PROJEKT SICHERN).
 
-Beim ersten Start fragt Android später evtl. nach **Mikrofon** (für REC) – bitte zulassen. Für das Speichern in den
+Beim ersten Start fragt Android später evtl. nach **Mikrofon** (für die Aufnahme) – bitte zulassen. Für das Speichern in den
 Musik-Ordner braucht es ab Android 10 keine Erlaubnis.
 
-## Beat-Analyse benutzen
+## Beat-Analyse benutzen (Reiter BEAT)
 
 1. Beat laden (Link oder Datei). Die Analyse startet danach von selbst, sie dauert ein paar Sekunden.
 2. Oben im Anzeigefeld stehen **BPM, Tonart, Taktart, Anzahl Takte** und die **Länge eines Takts** in Sekunden.
@@ -68,7 +77,16 @@ Musik-Ordner braucht es ab Android 10 keine Erlaubnis.
    - Walzer-Gefühl → **3/4**
 7. Wenn du den Zuschnitt änderst, erscheint **NEU ANALYSIEREN**.
 
-## Text schreiben (TEXT-Modus)
+### Abschnitte selbst einteilen
+
+Liegt die Erkennung bei Part/Hook daneben: Im Reiter **BEAT** unten bei **ABSCHNITTE** einen Abschnitt antippen.
+- **Art** wählen: INTRO, PART, HOOK, BRIDGE oder OUTRO. Parts werden automatisch durchgezählt.
+- **BEGINNT BEI / ENDET NACH** mit ◂ ▸ um je einen Takt verschieben. **ANHÖREN** spielt den Abschnitt.
+- **TEILEN T …**: Beat abspielen, an der richtigen Stelle anhalten → dort beginnt ein neuer Abschnitt. **+ NÄCHSTER** legt zwei Abschnitte zusammen.
+- **AUTOMATISCH (ZURÜCK)** holt die Erkennung zurück. Deine Einteilung bleibt auch nach ½× / 2× / Takt-1-Korrekturen an derselben Stelle.
+- Dasselbe geht im **STUDIO**: oben einen Abschnitt antippen → unten **ABSCHNITT ÄNDERN**.
+
+## Text schreiben (Reiter TEXT)
 
 1. Oben auf **TEXT** tippen. Der Song ist nach der Analyse in Abschnitte eingeteilt (Intro, Hook, Part …).
 2. **Eine Zeile = ein Takt.** Links steht die Taktnummer, rechts die Silben der Zeile.
@@ -78,50 +96,60 @@ Musik-Ordner braucht es ab Android 10 keine Erlaubnis.
 5. Text in **(runden Klammern)** ist ein Adlib und zählt nicht mit, z.B. `Wir sind hier (yeah)`.
 6. **Hook:** Du schreibst sie einmal, sie steht dann automatisch in allen Hooks (Baustein).
    Soll eine Hook anders sein: **EIGENER TEXT** antippen. **ALS BAUSTEIN** macht sie wieder gleich.
-7. **Zum Mithören:** PLAY drücken. Der aktuelle Takt wird grün markiert, mit **MITLAUFEN** scrollt der Text mit.
+7. **Zum Mithören:** unten PLAY drücken. Der aktuelle Takt wird grün markiert, mit **MITLAUFEN** scrollt der Text mit.
    **Taktnummer antippen** spielt ab einen Takt vorher. **LOOP** an einem Abschnitt wiederholt nur diesen Teil.
 8. Längeren Text aus einer anderen App einfügen: Er wird automatisch auf die Takte verteilt (Leerzeilen und Überschriften wie `[Hook]` fallen weg).
 9. Unten: **TEXT KOPIEREN** (ganzer Song mit Überschriften, z.B. für WhatsApp oder Notizen).
 
 Der Text wird automatisch gespeichert. Der Silbenzähler ist eine Schätzung (für deutsche Texte gebaut, häufige englische Wörter wie „yeah“, „life“, „baby“ kennt er).
 
-## Aufnehmen (REC-Modus)
+## Aufnehmen (Reiter STUDIO)
 
-**Vorher einmal:** Im REC-Modus unten **EINRICHTUNG** öffnen → Kopfhörer abziehen, Lautstärke mittel bis laut, leise sein → **LATENZ MESSEN**. Dann liegen deine Takes genau auf dem Beat.
+Im Studio siehst du alle Spuren untereinander: oben die **Abschnitte** und Taktnummern, darunter der **BEAT**, dann deine
+Gesangs-Spuren mit allen Takes. Mit **−/+** zoomst du (ganzer Song … 4 Takte), wischen schiebt den Ausschnitt.
+
+**Vorher einmal:** unten **EINRICHTUNG** öffnen → Kopfhörer abziehen, Lautstärke mittel bis laut, leise sein → **LATENZ MESSEN**.
 
 1. **Kopfhörer aufsetzen** (am besten mit Kabel). Sonst nimmt das Mikro den Beat mit auf.
-2. **SPUR** wählen: **HAUPT** (deine Stimme), **DOUBLE** (dieselben Zeilen nochmal, klingt fetter) oder **ADLIB** (Einwürfe). Die rote Spur wird aufgenommen.
-3. **BEREICH** wählen: z.B. **PART 1**, **HOOK 1** oder **GANZER SONG**. Mit **VON TAKT / BIS TAKT** kannst du einzelne Takte wählen (Punch-in: nur die Stelle neu aufnehmen, die nicht gut war).
-4. **REC** drücken. Beim ersten Mal fragt Android nach dem Mikrofon → **Zulassen**.
-5. Ein Takt **Vorzähler** (1 2 3 4), dann zeigt der **Teleprompter** deine aktuelle Zeile groß, die nächste darunter. Die Aufnahme stoppt am Ende des Bereichs von selbst (oder mit **STOP**).
-6. Der neue Take ist gleich **AKTIV** (zu hören). Unter **TAKES** kannst du jeden Take **ANHÖREN** und mit **NEHMEN** einen anderen auswählen. Bei Überschneidung gilt der zuletzt gewählte.
-7. **HÖREN / STUMM** unter jeder Spur schaltet sie zum Anhören an oder aus.
+2. **Spur wählen:** Die Spur mit der **roten Taste ●** wird aufgenommen. **+ SPUR** legt eine neue an (HAUPT, DOUBLE oder ADLIB – so viele du willst).
+3. **Wo?** Oben einen **Abschnitt antippen** (z.B. PART 1) = nur dieser Bereich (Punch-in). Ohne Bereich startet die Aufnahme beim Takt der Abspielposition und läuft bis STOP.
+4. Unten **REC** drücken: ein Takt **Vorzähler**, dann läuft die Aufnahme. **TEXT** oben zeigt den Teleprompter (beim Aufnehmen immer).
+5. Der neue Take ist gleich ausgewählt: **ANHÖREN**, **AKTIV** (zu hören oder nicht), **LÖSCHEN**, verschieben mit **◂ TAKT / ◂ SCHLAG / ◂ 10 MS** usw. – oder den ausgewählten Take einfach **mit dem Finger ziehen**.
+6. **M** = Spur stumm, **S** = Solo (nur diese Spur hören). Das geht auch für den **BEAT**. Spurnamen antippen = Name ändern, Lautstärke, Panorama, alle Takes, Spur löschen.
 
 Tipps:
 - Setzt du kurz vor dem Takt ein (Auftakt), wird das automatisch mitgenommen.
-- Klingt ein Take zu spät/zu früh: beim Take auf **▾** → **−10 MS / +10 MS**. Für alle neuen Takes: in der Einrichtung die Latenz mit **−5 / +5** anpassen.
-- **Bluetooth-Kopfhörer** verzögern stark, dort klappt das Messen nicht. Latenz dann von Hand einstellen (oft 150–250 ms) oder Kabel-Kopfhörer nehmen.
-- Pegel-Anzeige: grün ist gut, orange laut, rot = übersteuert (etwas weiter weg vom Mikro).
+- Für alle neuen Takes zu spät/zu früh: in der Einrichtung die Latenz mit **−5 / +5** anpassen.
+- **Bluetooth-Kopfhörer** verzögern stark, dort klappt das Messen nicht. Latenz von Hand (oft 150–250 ms), Kabel-Kopfhörer – oder den Weg unten.
 
-## Tempo zum Üben (BEAT-Modus)
+### Beat auf einem anderen Handy (wenn Kopfhörer am Handy Probleme machen)
 
-Unter den Play-Tasten: **TEMPO ZUM ÜBEN** mit **−** und **+** (in 5-%-Schritten von 70 % bis 120 %). Der Beat wird langsamer
+1. Im Studio beim **BEAT** auf **M** tippen (Beat hier stumm). Unten steht dann die Anleitung.
+2. Auf dem anderen Handy denselben Beat öffnen und die Kopfhörer dort einstecken. Hier die Abspielposition auf den Anfang (bzw. den gewünschten Takt) setzen.
+3. Hier **REC** drücken (ohne Vorzähler) und sofort den Beat auf dem anderen Handy starten.
+4. **Einmal laut auf die EINS klatschen** (Anfang eines Takts), dann rappen. **STOP**.
+5. Die App sucht den Klatscher und legt den Take genau auf den Takt. Dann **M** beim Beat wieder aus und anhören.
+   Passt es um einen Takt nicht: Take mit **◂ TAKT / TAKT ▸** verschieben. Kein Klatscher gefunden: Take von Hand ziehen.
+
+## Tempo zum Üben (Reiter BEAT)
+
+Im Reiter BEAT: **TEMPO ZUM ÜBEN** mit **−** und **+** (in 5-%-Schritten von 70 % bis 120 %). Der Beat wird langsamer
 oder schneller, die Tonhöhe bleibt gleich. Auf die Prozentzahl tippen = zurück auf 100 %.
-Bei anderem Tempo sind deine Takes stumm. In REC, MIX und EXP läuft immer das Original-Tempo.
+Bei anderem Tempo sind deine Takes stumm. Im STUDIO, MIX und EXPORT läuft immer das Original-Tempo.
 
-## Vocals entfernen (BEAT-Modus)
+## Vocals entfernen (Reiter BEAT)
 
-Du hast nur einen Song mit Gesang statt eines Beats? Unten im BEAT-Modus **VOCALS ENTFERNEN (INSTRUMENTAL)** antippen.
+Du hast nur einen Song mit Gesang statt eines Beats? Unten im Reiter BEAT **VOCALS ENTFERNEN (INSTRUMENTAL)** antippen.
 
 1. Beim ersten Mal lädt die App ein KI-Modell (ca. 35 MB, am besten im WLAN). Danach geht es ohne Internet.
 2. Die Trennung dauert auf dem Handy etwa 1–3 Minuten. App so lange offen lassen.
 3. Danach kannst du umschalten: **ORIGINAL** oder **OHNE GESANG**. Analyse, Text und Takes bleiben gleich.
 4. Ehrlich: Es bleiben oft leise Reste der Stimme (vor allem Hall und hohe Töne). Für Übung und Demos reicht es meist.
 
-## Mixen (MIX-Modus)
+## Mixen (Reiter MIX)
 
 1. **VORLAGE** wählen: **CLEAN** (natürlich), **TRAP** (Autotune hart, Echo auf Adlibs), **OLDSCHOOL** (trocken, warm) oder **MELODIC** (sanftes Autotune, mehr Hall).
-2. **KANÄLE**: Lautstärke von Beat, Haupt, Double und Adlib. **AN / STUMM** schaltet eine Spur aus.
+2. **KANÄLE**: Lautstärke vom Beat und jeder Gesangs-Spur. **M** = stumm, **S** = solo (wie im Studio).
 3. **EFFEKTE**: Erst oben den Kanal antippen (z.B. HAUPT), dann Regler: Low-Cut, Tiefen, Mitten, Höhen, Kompressor
    (gleichmäßiger), De-Esser (weniger scharfe „S“), Hall, Echo, Panorama und **AUTOTUNE** (AUS / SANFT / HART, nach der Tonart des Beats).
 4. **RAUM**: Größe des Halls und Echo im Takt (1/4, 1/8 …).
@@ -129,16 +157,16 @@ Du hast nur einen Song mit Gesang statt eines Beats? Unten im BEAT-Modus **VOCAL
    und stellt die Lautstärke passend ein. Der Export nutzt das automatisch.
 6. Doppeltippen auf einen Regler setzt ihn auf die Mitte (0) zurück. **ALLES AUF … ZURÜCKSETZEN** stellt die Vorlage wieder her.
 
-## Exportieren und sichern (EXP-Modus)
+## Exportieren und sichern (Reiter EXPORT)
 
-1. **INHALT**: **GANZER SONG**, **NUR GESANG** (Acapella) oder **INSTRUMENTAL**. **FORMAT**: **MP3** (klein, zum Teilen) oder **WAV** (volle Qualität).
+1. **INHALT**: **GANZER SONG** (alle hörbaren Spuren; stumme Spuren fehlen, der Beat ist immer dabei), **NUR GESANG** (Acapella) oder **INSTRUMENTAL**. **FORMAT**: **MP3** (klein, zum Teilen) oder **WAV** (volle Qualität).
 2. **EXPORTIEREN** drücken. Dann **IN MUSIK SPEICHERN** (landet im Ordner *Musik/Song-Studio*, z.B. für deinen Musik-Player) oder **TEILEN** (WhatsApp, Google Drive …).
 3. **SPUREN EINZELN**: Beat und jede Gesangs-Spur als eigene WAV in einer ZIP-Datei, z.B. für ein Studio.
 4. **LETZTE EXPORTE**: alle fertigen Dateien dieses Projekts zum Anhören, Speichern, Teilen oder Löschen.
 5. **PROJEKT SICHERN**: das ganze Projekt (Beat, Text, Takes, Mix) als **eine ZIP-Datei** – **IN DOWNLOADS** (Ordner *Download/Song-Studio*) oder **TEILEN / DRIVE**.
    **Laden:** Oben auf den Projektnamen → **SICHERUNG LADEN (ZIP)** → Datei wählen. Es entsteht ein neues Projekt (bei gleichem Namen mit „(Kopie)“).
 
-## Reime (TEXT-Modus)
+## Reime (Reiter TEXT)
 
 Oben **REIME** antippen. Die App schlägt Reime auf das **letzte Wort der Zeile davor** vor (du kannst das Wort auch selbst eintippen).
 Grün umrandet = echte Reime (*Nacht → macht, gedacht*), darunter **KLINGT ÄHNLICH** (*Nacht → Kraft, passt*).
@@ -150,7 +178,7 @@ In YouTube, im Datei-Manager, in WhatsApp oder Google Drive auf **Teilen** → *
 
 - **YouTube-Link** → neues Projekt, der Beat wird heruntergeladen und analysiert.
 - **Audio-Datei** (mp3, wav, m4a) → neues Projekt mit diesem Beat.
-- **Text** (z.B. aus Notizen) → neues Projekt, jede Zeile wird ein Takt im TEXT-Modus.
+- **Text** (z.B. aus Notizen) → neues Projekt, jede Zeile wird ein Takt im Reiter TEXT.
 - **Projekt-ZIP** (Sicherung) → wird als Projekt geladen.
 
 Ist das offene Projekt noch leer, wird es benutzt, sonst wird ein neues angelegt.

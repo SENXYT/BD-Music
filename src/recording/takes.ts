@@ -2,19 +2,72 @@
  * Takes und Spuren: welche Takes zu hören sind (Überschneidungen), Auftakt-Erkennung,
  * Mini-Wellenform.
  */
-import type { Recording, Take, VocalLane } from '../storage/types'
+import { newId, type Recording, type Take, type VocalLane, type VocalRole, type VocalTrack } from '../storage/types'
 
 /** Pause in Sekunden, die als „Stimme setzt neu ein / hört auf“ gilt */
 const GAP = 0.15
 
-export const LANES: { id: VocalLane; label: string; long: string }[] = [
-  { id: 'main', label: 'HAUPT', long: 'Hauptstimme' },
-  { id: 'double', label: 'DOUBLE', long: 'Double' },
-  { id: 'adlib', label: 'ADLIB', long: 'Adlibs' },
+/** Arten von Gesangs-Spuren */
+export const ROLES: { id: VocalRole; label: string; long: string; hint: string }[] = [
+  { id: 'main', label: 'HAUPT', long: 'Hauptstimme', hint: 'Deine Strophen und die Hook' },
+  { id: 'double', label: 'DOUBLE', long: 'Double', hint: 'Gleiche Zeilen nochmal, macht die Stimme dicker' },
+  { id: 'adlib', label: 'ADLIB', long: 'Adlibs', hint: 'Einwürfe zwischen den Zeilen' },
 ]
+
+export const roleInfo = (r: VocalRole) => ROLES.find((x) => x.id === r) ?? ROLES[0]
+
+/** ID des Beats bei Stumm/Solo */
+export const BEAT_ID = 'beat'
 
 export function emptyRecording(): Recording {
   return { v: 1, takes: [], muted: [] }
+}
+
+/**
+ * Gesangs-Spuren eines Projekts in Reihenfolge. Ältere Projekte hatten feste Spuren:
+ * Hauptstimme immer, Double/Adlib nur, wenn es dort Takes gibt.
+ */
+export function tracksOf(rec: Recording | undefined): VocalTrack[] {
+  const takes = rec?.takes ?? []
+  let list: VocalTrack[]
+  if (rec?.tracks?.length) list = rec.tracks
+  else {
+    list = ROLES.filter((r) => r.id === 'main' || takes.some((t) => t.lane === r.id)).map((r) => ({ id: r.id, name: r.label, role: r.id }))
+  }
+  // Takes auf einer Spur, die nicht in der Liste steht (sollte nicht vorkommen): Spur anzeigen
+  const missing = [...new Set(takes.map((t) => t.lane))].filter((l) => !list.some((x) => x.id === l))
+  if (!missing.length) return list
+  return [
+    ...list,
+    ...missing.map((id) => {
+      const r = ROLES.find((x) => x.id === id)
+      return { id, name: r ? r.label : 'SPUR', role: r ? r.id : ('main' as VocalRole) }
+    }),
+  ]
+}
+
+/** Neue Spur einer Art: erste ihrer Art heißt wie die Art („DOUBLE“), weitere mit Nummer („DOUBLE 2“) */
+export function newTrack(tracks: VocalTrack[], role: VocalRole): VocalTrack {
+  const label = roleInfo(role).label
+  const id = tracks.some((t) => t.id === role) ? `t-${newId().slice(0, 8)}` : role
+  let name = label
+  for (let n = 2; tracks.some((t) => t.name === name); n++) name = `${label} ${n}`
+  return { id, name, role }
+}
+
+/** Ist diese Spur (oder 'beat') gerade zu hören? Solo hat Vorrang vor Stumm. */
+export function isAudible(rec: Recording | undefined, id: string): boolean {
+  const solo = rec?.solo ?? []
+  if (solo.length) return solo.includes(id)
+  return !(rec?.muted ?? []).includes(id)
+}
+
+/**
+ * Läuft der Beat auf einem anderen Gerät? Ja, wenn der Beat hier ausdrücklich stumm (M) ist.
+ * (Nur durch SOLO einer Stimme leise zählt nicht: beim Aufnehmen wird SOLO ausgeschaltet.)
+ */
+export function beatElsewhere(rec: Recording | undefined): boolean {
+  return (rec?.muted ?? []).includes(BEAT_ID) && !(rec?.solo ?? []).includes(BEAT_ID)
 }
 
 /** Was gerade abweichend zu hören sein soll */
@@ -62,9 +115,9 @@ function subtract(s: Span, cover: Span[]): Span[] {
  */
 export function resolveClips(rec: Recording, opts: VocalOpts = {}, ignoreMute = false): ResolvedClip[] {
   const out: ResolvedClip[] = []
-  for (const { id: lane } of LANES) {
+  for (const { id: lane } of tracksOf(rec)) {
     const previewHere = rec.takes.some((t) => t.id === opts.preview && t.lane === lane)
-    const muted = !ignoreMute && rec.muted.includes(lane)
+    const muted = !ignoreMute && !isAudible(rec, lane)
     if (muted && !previewHere) continue
     const takes = rec.takes
       .filter((t) => t.lane === lane && (t.id === opts.preview || (!muted && t.usedAt !== null)))
@@ -188,8 +241,13 @@ export function detectBounds(
   return { in: inT, out: Math.max(outT, inT + 0.05), pickup }
 }
 
+/** Anzahl Werte der Mini-Wellenform: 12 pro Sekunde (für die Spur-Ansicht), mindestens 72 */
+export function peakCount(seconds: number) {
+  return Math.max(72, Math.min(4000, Math.round(seconds * 12)))
+}
+
 /** Mini-Wellenform: `n` Werte 0..255 (Wurzel-Skala, damit leise Stellen sichtbar bleiben) */
-export function makePeaks(samples: Float32Array, sr: number, fileStart: number, from: number, to: number, n = 72): number[] {
+export function makePeaks(samples: Float32Array, sr: number, fileStart: number, from: number, to: number, n = peakCount(to - from)): number[] {
   const i0 = Math.max(0, Math.round((from - fileStart) * sr))
   const i1 = Math.min(samples.length, Math.round((to - fileStart) * sr))
   const out: number[] = []

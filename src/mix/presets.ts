@@ -2,7 +2,7 @@
  * Mix-Vorlagen (Presets) und Standardwerte.
  * Eine Vorlage setzt alle Regler; danach kann man frei weiterdrehen („GEÄNDERT“).
  */
-import type { LaneMix, MixPresetId, MixSettings, VocalFx, VocalLane } from '../storage/types'
+import type { LaneMix, MixPresetId, MixSettings, VocalFx, VocalRole, VocalTrack } from '../storage/types'
 
 export const PRESETS: { id: MixPresetId; label: string; hint: string }[] = [
   { id: 'clean', label: 'CLEAN', hint: 'Natürlich und klar, wenig Effekte' },
@@ -82,14 +82,32 @@ export function defaultMix(): MixSettings {
   return presetSettings('clean')
 }
 
+const ROLE_IDS: VocalRole[] = ['main', 'double', 'adlib']
+
+/** Vorgabe der Vorlage für eine Spur-Art */
+export function roleLane(preset: MixPresetId, role: VocalRole): LaneMix {
+  return presetSettings(preset).lanes[role]
+}
+
+/** Einstellungen einer Spur: gespeichert, sonst Vorgabe der Vorlage für ihre Art */
+export function laneMix(m: MixSettings, track: Pick<VocalTrack, 'id' | 'role'>): LaneMix {
+  const own = m.lanes[track.id]
+  if (own) return own
+  return roleLane(m.basePreset ?? 'clean', track.role)
+}
+
 /** Ältere oder unvollständige Projektdaten auffüllen */
 export function normalizeMix(m: MixSettings | undefined): MixSettings {
   if (!m) return defaultMix()
   const d = presetSettings(m.basePreset ?? 'clean')
-  const lanes = {} as Record<VocalLane, LaneMix>
-  for (const l of ['main', 'double', 'adlib'] as VocalLane[]) {
+  const lanes: Record<string, LaneMix> = {}
+  // Spur-IDs 'main'/'double'/'adlib' haben die gleichnamige Art, eigene Spuren werden mit
+  // der Hauptstimme aufgefüllt (sie haben immer alle Werte, weil sie erst beim Ändern entstehen).
+  const ids = new Set<string>([...ROLE_IDS, ...Object.keys(m.lanes ?? {})])
+  for (const l of ids) {
+    const base = d.lanes[(ROLE_IDS as string[]).includes(l) ? (l as VocalRole) : 'main']
     const src = m.lanes?.[l]
-    lanes[l] = src ? { ...d.lanes[l], ...src, fx: { ...d.lanes[l].fx, ...src.fx } } : d.lanes[l]
+    lanes[l] = src ? { ...base, ...src, fx: { ...base.fx, ...src.fx } } : base
   }
   return {
     ...d,

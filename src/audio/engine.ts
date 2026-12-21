@@ -1,6 +1,6 @@
 import { MixGraph } from '../mix/graph'
 import { defaultMix } from '../mix/presets'
-import type { MixSettings, VocalLane } from '../storage/types'
+import type { MixSettings, VocalLane, VocalTrack } from '../storage/types'
 
 /** Gemeinsamer AudioContext für die ganze App. */
 let ctx: AudioContext | null = null
@@ -100,6 +100,8 @@ export class BeatPlayer {
   private mixReady: Promise<MixGraph> | null = null
   private mixSettings: MixSettings = defaultMix()
   private mixBpm: number | null = null
+  private mixTracks: VocalTrack[] = []
+  private beatAudible = true
   private tempo: { rate: number; buffer: AudioBuffer; origin: number } | null = null
 
   load(buffer: AudioBuffer, range?: { start: number; end: number }) {
@@ -163,7 +165,8 @@ export class BeatPlayer {
       const ctx = audioContext()
       this.mixReady = MixGraph.create(ctx, true).then((g) => {
         g.out.connect(ctx.destination)
-        g.update(this.mixSettings, this.mixBpm)
+        g.update(this.mixSettings, this.mixBpm, this.mixTracks)
+        g.setBeatAudible(this.beatAudible)
         this.mix = g
         return g
       })
@@ -172,10 +175,21 @@ export class BeatPlayer {
   }
 
   /** Mix-Einstellungen übernehmen (wirkt sofort, auch während der Wiedergabe) */
-  setMix(m: MixSettings, bpm: number | null) {
+  setMix(m: MixSettings, bpm: number | null, tracks: VocalTrack[]) {
     this.mixSettings = m
     this.mixBpm = bpm
-    this.mix?.update(m, bpm)
+    this.mixTracks = tracks
+    this.mix?.update(m, bpm, tracks)
+  }
+
+  /** Beat hörbar oder stumm (Stumm/Solo im Studio). Die Zeit läuft trotzdem weiter. */
+  setBeatAudible(on: boolean) {
+    this.beatAudible = on
+    this.mix?.setBeatAudible(on)
+  }
+
+  get beatIsAudible() {
+    return this.beatAudible
   }
 
   /**
@@ -298,7 +312,7 @@ export class BeatPlayer {
       g.gain.linearRampToValueAtTime(c.gain, t0 + FADE)
       g.gain.setValueAtTime(c.gain, Math.max(t0 + FADE, t1 - FADE))
       g.gain.linearRampToValueAtTime(0, t1)
-      node.connect(g).connect(this.mix.laneIn[c.lane])
+      node.connect(g).connect(this.mix.laneInput(c.lane))
       node.start(t0, s - c.start, e - s)
       node.onended = () => {
         this.vocalNodes.delete(node)
