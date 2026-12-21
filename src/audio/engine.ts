@@ -1,3 +1,7 @@
+import { MixGraph } from '../mix/graph'
+import { defaultMix } from '../mix/presets'
+import type { MixSettings, VocalLane } from '../storage/types'
+
 /** Gemeinsamer AudioContext für die ganze App. */
 let ctx: AudioContext | null = null
 
@@ -48,6 +52,10 @@ export interface VocalClip {
   /** hörbarer Bereich */
   from: number
   to: number
+  /** Spur (bestimmt die Effekte im Mischpult) */
+  lane: VocalLane
+  /** Pegel-Angleichung des Takes vor den Effekten */
+  gain: number
 }
 
 /** Vorlauf beim Starten: Beat, Klick, Spuren und Aufnahme beginnen exakt zur gleichen AudioContext-Zeit. */
@@ -58,15 +66,20 @@ const FADE = 0.006
 /**
  * Beat-Wiedergabe über Web Audio. Spielt nur innerhalb des Zuschnitts
  * (`range`), optional in Schleife. Dazu: Klick (Metronom) und Vorzähler auf dem
- * Beat-Raster und die ausgewählten Gesangs-Takes.
+ * Beat-Raster und die ausgewählten Gesangs-Takes. Beat und Takes laufen durch das
+ * Mischpult (`MixGraph`), der Klick nicht.
+ *
+ * Tempo (zum Üben): Mit `setTempo` spielt statt des Beats eine gestreckte Fassung
+ * (gleiche Tonhöhe). Songzeiten bleiben gleich, sie laufen nur langsamer/schneller.
+ * Takes sind dann stumm.
  */
 export class BeatPlayer {
   private buffer: AudioBuffer | null = null
   private src: AudioBufferSourceNode | null = null
-  private gain: GainNode | null = null
   private startCtxTime = 0
   private startOffset = 0
   private pausedAt = 0
+  private playToken = 0
   playing = false
   loop = false
   range = { start: 0, end: 0 }
@@ -81,21 +94,49 @@ export class BeatPlayer {
   private clickNodes: { o: OscillatorNode; end: number }[] = []
   private vocals: VocalClip[] = []
   private vocalNodes = new Set<AudioBufferSourceNode>()
-  private vocalGain: GainNode | null = null
   /** AudioContext-Zeit, zu der die nächste Schleifenrunde beginnt */
   private nextPass = 0
+  private mix: MixGraph | null = null
+  private mixReady: Promise<MixGraph> | null = null
+  private mixSettings: MixSettings = defaultMix()
+  private mixBpm: number | null = null
+  private tempo: { rate: number; buffer: AudioBuffer; origin: number } | null = null
 
   load(buffer: AudioBuffer, range?: { start: number; end: number }) {
     this.stopSource()
     this.buffer = buffer
+    this.tempo = null
     this.range = range ?? { start: 0, end: buffer.duration }
     this.pausedAt = this.range.start
     this.playing = false
     this.onStateChange?.()
   }
 
+  /**
+   * Anderes Audio für den Beat (z.B. Instrumental aus der Vocal-Trennung), gleiche Zeitachse.
+   * Position und Zuschnitt bleiben, Tempo wird zurückgesetzt.
+   */
+  swapBuffer(buffer: AudioBuffer) {
+    if (this.buffer === buffer) return
+    const t = this.currentTime
+    this.buffer = buffer
+    this.tempo = null
+    if (this.playing) void this.play(t)
+    else this.onStateChange?.()
+  }
+
   get duration() {
     return this.buffer?.duration ?? 0
+  }
+
+  /** Wiedergabe-Tempo (1 = original) */
+  get rate() {
+    return this.tempo?.rate ?? 1
+  }
+
+  /** Mischpult der Wiedergabe (null, bis zum ersten Abspielen) */
+  get mixGraph() {
+    return this.mix
   }
 
   /** Zuordnung AudioContext-Zeit ↔ Songzeit der laufenden Wiedergabe (für die Aufnahme). */
@@ -106,7 +147,7 @@ export class BeatPlayer {
   get currentTime(): number {
     if (!this.playing) return this.pausedAt
     const ctx = audioContext()
-    const elapsed = ctx.currentTime - this.startCtxTime
+    const elapsed = (ctx.currentTime - this.startCtxTime) * this.rate
     let t = this.startOffset + elapsed
     if (this.loop) {
       const { start, end } = this.range
@@ -116,36 +157,70 @@ export class BeatPlayer {
     return Math.min(t, this.range.end)
   }
 
+  /** Mischpult anlegen (einmal) und an den Lautsprecher hängen */
+  ensureMix(): Promise<MixGraph> {
+    if (!this.mixReady) {
+      const ctx = audioContext()
+      this.mixReady = MixGraph.create(ctx, true).then((g) => {
+        g.out.connect(ctx.destination)
+        g.update(this.mixSettings, this.mixBpm)
+        this.mix = g
+        return g
+      })
+    }
+    return this.mixReady
+  }
+
+  /** Mix-Einstellungen übernehmen (wirkt sofort, auch während der Wiedergabe) */
+  setMix(m: MixSettings, bpm: number | null) {
+    this.mixSettings = m
+    this.mixBpm = bpm
+    this.mix?.update(m, bpm)
+  }
+
+  /**
+   * Tempo zum Üben: `buffer` = auf 1/rate gestreckter Beat ab Songzeit `origin`
+   * (Buffer-Zeit = (Songzeit − origin) / rate). rate 1 = normal.
+   */
+  setTempo(rate: number, buffer: AudioBuffer | null, origin = 0) {
+    const t = this.currentTime
+    this.tempo = rate !== 1 && buffer ? { rate, buffer, origin } : null
+    if (this.playing) void this.play(t)
+    else this.onStateChange?.()
+  }
+
   /**
    * Abspielen ab Songzeit `from`. Mit `preRoll` darf `from` vor dem Zuschnitt liegen
    * (Vorzähler vor dem ersten Takt): bis zum Zuschnitt ist dann nur der Klick zu hören.
    */
   async play(from?: number, opts: { preRoll?: boolean } = {}) {
     if (!this.buffer) return
+    const token = ++this.playToken
     const ctx = audioContext()
     if (ctx.state === 'suspended') await ctx.resume()
+    const mix = await this.ensureMix()
+    if (token !== this.playToken || !this.buffer) return
     this.stopSource()
     const { start, end } = this.range
     let offset = from ?? this.pausedAt
     if (offset >= end - 0.01 || (offset < start && !opts.preRoll)) offset = start
 
+    const rate = this.rate
+    const buf = this.tempo ? this.tempo.buffer : this.buffer
+    const origin = this.tempo ? this.tempo.origin : 0
     const when = ctx.currentTime + LEAD
     const src = ctx.createBufferSource()
-    src.buffer = this.buffer
-    if (!this.gain) {
-      this.gain = ctx.createGain()
-      this.gain.connect(ctx.destination)
-    }
-    src.connect(this.gain)
-    const beatAt = when + Math.max(0, start - offset)
+    src.buffer = buf
+    src.connect(mix.beatIn)
+    const beatAt = when + Math.max(0, start - offset) / rate
     const bufOffset = Math.max(offset, start)
     if (this.loop) {
       src.loop = true
-      src.loopStart = start
-      src.loopEnd = end
-      src.start(beatAt, bufOffset)
+      src.loopStart = (start - origin) / rate
+      src.loopEnd = (end - origin) / rate
+      src.start(beatAt, (bufOffset - origin) / rate)
     } else {
-      src.start(beatAt, bufOffset, end - bufOffset)
+      src.start(beatAt, (bufOffset - origin) / rate, (end - bufOffset) / rate)
     }
     src.onended = () => {
       if (this.src !== src) return
@@ -161,7 +236,7 @@ export class BeatPlayer {
     this.playing = true
     this.clickUntil = 0
     this.schedulePass(when, offset, end)
-    this.nextPass = when + (end - offset)
+    this.nextPass = when + (end - offset) / rate
     this.tick()
     this.timer = window.setInterval(() => this.tick(), 40)
     this.onStateChange?.()
@@ -184,7 +259,7 @@ export class BeatPlayer {
     this.stopVocalNodes()
     const ctx = audioContext()
     const at = ctx.currentTime + 0.02
-    const song = this.startOffset + (at - this.startCtxTime)
+    const song = this.startOffset + (at - this.startCtxTime) * this.rate
     const { start, end } = this.range
     if (this.loop && song >= end && end > start) {
       // mitten in einer späteren Schleifenrunde
@@ -201,19 +276,15 @@ export class BeatPlayer {
     if (this.loop && ctx.currentTime + 0.3 >= this.nextPass) {
       const { start, end } = this.range
       this.schedulePass(this.nextPass, start, end)
-      this.nextPass += end - start
+      this.nextPass += (end - start) / this.rate
     }
     this.scheduleClicks()
   }
 
   /** Gesangs-Clips für einen Durchgang einplanen: Songzeit [a, b) beginnt bei AudioContext-Zeit `at`. */
   private schedulePass(at: number, a: number, b: number) {
-    if (!this.vocals.length) return
+    if (!this.vocals.length || !this.mix || this.rate !== 1) return
     const ctx = audioContext()
-    if (!this.vocalGain) {
-      this.vocalGain = ctx.createGain()
-      this.vocalGain.connect(ctx.destination)
-    }
     for (const c of this.vocals) {
       const s = Math.max(c.from, a)
       const e = Math.min(c.to, b, c.start + c.buffer.duration)
@@ -224,10 +295,10 @@ export class BeatPlayer {
       node.buffer = c.buffer
       const g = ctx.createGain()
       g.gain.setValueAtTime(0, t0)
-      g.gain.linearRampToValueAtTime(1, t0 + FADE)
-      g.gain.setValueAtTime(1, Math.max(t0 + FADE, t1 - FADE))
+      g.gain.linearRampToValueAtTime(c.gain, t0 + FADE)
+      g.gain.setValueAtTime(c.gain, Math.max(t0 + FADE, t1 - FADE))
       g.gain.linearRampToValueAtTime(0, t1)
-      node.connect(g).connect(this.vocalGain)
+      node.connect(g).connect(this.mix.laneIn[c.lane])
       node.start(t0, s - c.start, e - s)
       node.onended = () => {
         this.vocalNodes.delete(node)
@@ -244,6 +315,7 @@ export class BeatPlayer {
     if (!this.playing || !g) return
     if (!this.clickOn && !(this.countInUntil > this.startOffset)) return
     const ctx = audioContext()
+    const rate = this.rate
     const now = ctx.currentTime
     const from = Math.max(now, this.clickUntil)
     const horizon = now + 0.15
@@ -251,10 +323,10 @@ export class BeatPlayer {
     const { start, end } = this.range
     const floor = Math.min(start, this.startOffset)
     // Songzeit am Fensterbeginn
-    let s0 = this.startOffset + (from - this.startCtxTime)
+    let s0 = this.startOffset + (from - this.startCtxTime) * rate
     if (this.loop && s0 >= end && end > start) s0 = start + ((s0 - start) % (end - start))
     const segs: [number, number, number][] = [] // [ctxStart, ctxEnd, songStart]
-    const untilEnd = end - s0
+    const untilEnd = (end - s0) / rate
     if (horizon - from <= untilEnd) segs.push([from, horizon, s0])
     else {
       segs.push([from, from + Math.max(0, untilEnd), s0])
@@ -262,7 +334,7 @@ export class BeatPlayer {
     }
     this.clickNodes = this.clickNodes.filter((c) => c.end > now)
     for (const [ca, cb, sa] of segs) {
-      const sb = sa + (cb - ca)
+      const sb = sa + (cb - ca) * rate
       const k0 = Math.ceil((sa - g.firstDownbeat) / g.period - 1e-9)
       const k1 = Math.floor((sb - g.firstDownbeat) / g.period - 1e-9)
       for (let k = k0; k <= k1; k++) {
@@ -270,7 +342,7 @@ export class BeatPlayer {
         if (tb < floor - 1e-6 || tb < this.startOffset - 1e-6 || tb >= end) continue
         const countIn = tb < this.countInUntil - 1e-6
         if (!this.clickOn && !countIn) continue
-        const ct = ca + (tb - sa)
+        const ct = ca + (tb - sa) / rate
         if (ct < from - 1e-6) continue
         const accent = ((k % g.beatsPerBar) + g.beatsPerBar) % g.beatsPerBar === 0
         const o = ctx.createOscillator()
@@ -290,6 +362,7 @@ export class BeatPlayer {
   }
 
   pause() {
+    this.playToken++
     if (!this.playing) return
     this.pausedAt = Math.max(this.range.start, this.currentTime)
     this.stopSource()
@@ -328,8 +401,10 @@ export class BeatPlayer {
   }
 
   dispose() {
+    this.playToken++
     this.stopSource()
     this.buffer = null
+    this.tempo = null
     this.playing = false
   }
 

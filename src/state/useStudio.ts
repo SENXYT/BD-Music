@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { analyzeBeat } from '../analysis/client'
-import { BeatPlayer, computePeaks, decodeAudio, type VocalClip } from '../audio/engine'
+import { BeatPlayer, audioContext, computePeaks, decodeAudio, type VocalClip } from '../audio/engine'
+import type { Scale } from '../dsp/autotune'
+import { autotuneSamples, stretchBuffer } from '../dsp/client'
+import { encodeWavChannels } from '../export/wav'
+import { prepareModels, separateBuffer } from '../separate/client'
+import { downloadModel, modelInstalled, readModels } from '../separate/models'
+import { takeGain } from '../mix/graph'
+import { normalizeMix } from '../mix/presets'
+import { restoreBackup } from '../export/backup'
 import { downloadLink, linkImportAvailable, type LinkProgress } from '../import/linkImport'
-import { emptyLyrics } from '../lyrics/layout'
+import { emptyLyrics, setText } from '../lyrics/layout'
+import { deleteSharedFile, findUrl, readSharedFile, type SharedItem } from '../native/share'
 import { addTake as addTakeTo, emptyRecording, resolveClips, setTakeUsed, type VocalOpts } from '../recording/takes'
 import {
   getStorage,
@@ -10,6 +19,7 @@ import {
   type AnalysisOverrides,
   type BeatInfo,
   type Lyrics,
+  type MixSettings,
   type Project,
   type Recording,
   type Take,
@@ -34,6 +44,13 @@ export interface AnalysisState {
   message: string
 }
 
+/** Vocal-Trennung: Fortschritt / Fehler */
+export interface SepState {
+  stage: 'download' | 'unpack' | 'model' | 'run' | 'save' | 'error'
+  percent: number | null
+  message: string
+}
+
 export interface LoadedAudio {
   buffer: AudioBuffer
   peaks: Float32Array
@@ -42,6 +59,15 @@ export interface LoadedAudio {
 function nameFromFile(name: string) {
   return name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 60) || DEFAULT_NAME
 }
+
+/** Tonleiter fürs Autotune: aus der Beat-Analyse, sonst alle 12 Töne */
+export function scaleOf(p: Project | null | undefined): Scale {
+  const a = p?.analysis
+  if (a && p?.beat && a.fileId === p.beat.fileId) return { tonic: a.key.tonic, mode: a.key.mode }
+  return { tonic: 0, mode: 'chromatic' }
+}
+
+const tuneKey = (fileId: string, mode: string, sc: Scale) => `${fileId}|${mode}|${sc.tonic}|${sc.mode}`
 
 function newProject(name = DEFAULT_NAME): Project {
   const now = Date.now()
@@ -77,6 +103,19 @@ export function useStudio() {
   const takeFailed = useRef(new Set<string>())
   const takeLoading = useRef(new Map<string, Promise<AudioBuffer | null>>())
   const vocalOpts = useRef<VocalOpts>({})
+  /** Autotune-Ergebnisse (fileId|Modus|Tonart → Audio) */
+  const tunedBuffers = useRef(new Map<string, AudioBuffer>())
+  const tuning = useRef(new Map<string, Promise<AudioBuffer | null>>())
+  const tuneFailed = useRef(new Set<string>())
+  /** Wie viele Takes gerade fürs Autotune berechnet werden */
+  const [autotuneBusy, setAutotuneBusy] = useState(0)
+  /** Instrumental (Vocal-Trennung) des aktuellen Beats, falls vorhanden */
+  const [instBuffer, setInstBuffer] = useState<AudioBuffer | null>(null)
+  const instRef = useRef<AudioBuffer | null>(null)
+  const [sepState, setSepState] = useState<SepState | null>(null)
+  /** Übe-Tempo (1 = original) */
+  const [tempo, setTempoState] = useState<{ rate: number; busy: boolean }>({ rate: 1, busy: false })
+  const tempoRun = useRef(0)
   /** Läuft gerade eine Aufnahme? Dann sind Moduswechsel gesperrt. */
   const [recBusy, setRecBusy] = useState(false)
 
@@ -112,6 +151,8 @@ export function useStudio() {
     async (s: StorageBackend, p: Project) => {
       setAudio(null)
       audioRef.current = null
+      instRef.current = null
+      setInstBuffer(null)
       analysisRun.current++
       setAnalysisState(null)
       player.dispose()
@@ -123,6 +164,23 @@ export function useStudio() {
       player.load(buffer, { start: p.beat.trimStart, end: p.beat.trimEnd })
       audioRef.current = { buffer, peaks }
       setAudio(audioRef.current)
+      instRef.current = null
+      setInstBuffer(null)
+      const inst = p.instrumental
+      if (inst && inst.sourceFileId === p.beat.fileId) {
+        try {
+          const ib = await s.getFile(inst.fileId)
+          if (ib) {
+            const decoded = await decodeAudio(ib)
+            if (audioRef.current?.buffer !== buffer) return
+            instRef.current = decoded
+            setInstBuffer(decoded)
+            if (inst.on) player.swapBuffer(decoded)
+          }
+        } catch {
+          /* Instrumental fehlt → Original spielen */
+        }
+      }
     },
     [player],
   )
@@ -249,15 +307,20 @@ export function useStudio() {
   const attachBeat = useCallback(
     async (s: StorageBackend, p: Project, beat: BeatInfo, buffer: AudioBuffer, title: string) => {
       const old = p.beat?.fileId
+      const oldInst = p.instrumental?.fileId
       const next: Project = {
         ...p,
         name: p.name === DEFAULT_NAME ? nameFromFile(title) : p.name,
         beat,
         analysis: undefined,
+        instrumental: undefined,
         updatedAt: Date.now(),
       }
       await s.saveProject(next)
       if (old && old !== beat.fileId) await s.deleteFile(old)
+      if (oldInst) await s.deleteFile(oldInst)
+      instRef.current = null
+      setInstBuffer(null)
       projectRef.current = next
       setProject(next)
       player.load(buffer, { start: 0, end: buffer.duration })
@@ -370,6 +433,206 @@ export function useStudio() {
     [storage, ensureProject, attachBeat],
   )
 
+  // ---- Übe-Tempo (Phase 6)
+
+  /** Audio, das gerade als Beat spielt (Original oder Instrumental) */
+  const currentBeatBuffer = useCallback((): AudioBuffer | null => {
+    const p = projectRef.current
+    const a = audioRef.current
+    if (!a) return null
+    return p?.instrumental?.on && instRef.current ? instRef.current : a.buffer
+  }, [])
+
+  /** Tempo zum Üben (0,7…1,2). Der Beat wird ohne Tonhöhenänderung gestreckt; Takes sind dann stumm. */
+  const setTempo = useCallback(
+    async (rate: number) => {
+      const run = ++tempoRun.current
+      const p = projectRef.current
+      const buf = currentBeatBuffer()
+      rate = Math.round(rate * 100) / 100
+      if (Math.abs(rate - 1) < 0.001 || !buf || !p?.beat) {
+        if (player.rate !== 1) player.setTempo(1, null)
+        setTempoState({ rate: 1, busy: false })
+        return
+      }
+      setTempoState({ rate, busy: true })
+      try {
+        const r = await stretchBuffer(audioContext(), buf, p.beat.trimStart, p.beat.trimEnd, rate)
+        if (run !== tempoRun.current) return
+        player.setTempo(rate, r.buffer, r.origin)
+        setTempoState({ rate, busy: false })
+      } catch {
+        if (run !== tempoRun.current) return
+        player.setTempo(1, null)
+        setTempoState({ rate: 1, busy: false })
+      }
+    },
+    [player, currentBeatBuffer],
+  )
+
+  // ---- Vocal-Trennung (Phase 6)
+
+  /** Stimme aus dem Beat entfernen → Instrumental speichern und gleich abspielen */
+  const removeVocals = useCallback(async () => {
+    const s = storageRef.current
+    const p = projectRef.current
+    const a = audioRef.current
+    if (!s || !p?.beat || !a) return
+    const beatId = p.beat.fileId
+    try {
+      if (!(await modelInstalled())) {
+        setSepState({ stage: 'download', percent: 0, message: 'Modell wird geladen …' })
+        await downloadModel((stage, pc) =>
+          setSepState({
+            stage,
+            percent: pc < 0 ? null : pc,
+            message: stage === 'download' ? 'Modell wird geladen …' : 'Modell wird entpackt …',
+          }),
+        )
+      }
+      setSepState({ stage: 'model', percent: null, message: 'Modell startet …' })
+      await prepareModels(readModels)
+      player.pause()
+      setSepState({ stage: 'run', percent: 0, message: 'Stimme wird entfernt …' })
+      const r = await separateBuffer(a.buffer, (pc) => setSepState({ stage: 'run', percent: pc * 100, message: 'Stimme wird entfernt …' }))
+      setSepState({ stage: 'save', percent: null, message: 'Wird gespeichert …' })
+      const wav = encodeWavChannels(r.channels, r.sampleRate, 16)
+      const decoded = audioContext().createBuffer(2, r.channels[0].length, r.sampleRate)
+      decoded.getChannelData(0).set(r.channels[0])
+      decoded.getChannelData(1).set(r.channels[1])
+      const cur = projectRef.current
+      if (!cur || cur.id !== p.id || cur.beat?.fileId !== beatId) throw new Error('Projekt wurde gewechselt.')
+      const base = p.beat.fileName.replace(/\.[a-z0-9]{1,5}$/i, '')
+      const stored = await s.putFile(
+        { id: newId(), projectId: p.id, kind: 'beat', name: `${base} (instrumental).wav`, mime: 'audio/wav' },
+        new Blob([wav as BlobPart], { type: 'audio/wav' }),
+      )
+      const oldInst = cur.instrumental?.fileId
+      tempoRun.current++
+      setTempoState({ rate: 1, busy: false })
+      instRef.current = decoded
+      setInstBuffer(decoded)
+      updateProject((x) => ({ ...x, instrumental: { fileId: stored.id, sourceFileId: beatId, createdAt: Date.now(), on: true } }))
+      if (oldInst) await s.deleteFile(oldInst)
+      player.swapBuffer(decoded)
+      setSepState(null)
+    } catch (e) {
+      setSepState({ stage: 'error', percent: null, message: `Fehler: ${(e as Error).message}` })
+    }
+  }, [player, updateProject])
+
+  /** Zwischen Original und Instrumental umschalten */
+  const setInstrumentalOn = useCallback(
+    (on: boolean) => {
+      const a = audioRef.current
+      const ib = instRef.current
+      if (!a || (on && !ib)) return
+      tempoRun.current++
+      setTempoState({ rate: 1, busy: false })
+      updateProject((p) => (p.instrumental ? { ...p, instrumental: { ...p.instrumental, on } } : p))
+      player.swapBuffer(on && ib ? ib : a.buffer)
+    },
+    [player, updateProject],
+  )
+
+  const deleteInstrumental = useCallback(async () => {
+    const p = projectRef.current
+    const a = audioRef.current
+    if (!p?.instrumental) return
+    const id = p.instrumental.fileId
+    tempoRun.current++
+    setTempoState({ rate: 1, busy: false })
+    updateProject((x) => ({ ...x, instrumental: undefined }))
+    instRef.current = null
+    setInstBuffer(null)
+    if (a) player.swapBuffer(a.buffer)
+    await storageRef.current?.deleteFile(id)
+  }, [player, updateProject])
+
+  /** Projekt-Sicherung (ZIP) laden: legt ein neues Projekt an und öffnet es */
+  const restoreProject = useCallback(
+    async (file: Blob, onProgress?: (f: number) => void) => {
+      const s = storageRef.current
+      if (!s) throw new Error('Speicher nicht bereit.')
+      await flushPending()
+      const p = await restoreBackup(s, file, onProgress)
+      await refreshList(s)
+      await openProject(p.id)
+      return p
+    },
+    [flushPending, refreshList, openProject],
+  )
+
+  /**
+   * Geteilter Inhalt aus einer anderen App (Android „Teilen“). Ist im offenen Projekt schon etwas drin,
+   * wird ein neues Projekt angelegt. Liefert den passenden Modus zum Anzeigen.
+   */
+  const handleShared = useCallback(
+    async (item: SharedItem): Promise<'beat' | 'text' | null> => {
+      const s = storageRef.current
+      if (!s) return null
+      const cur = projectRef.current
+      const hasContent = (p: Project | null) =>
+        !!p && (!!p.beat || !!p.recording?.takes.length || Object.keys(p.lyrics?.bars ?? {}).length > 0 || !!p.lyrics?.hook.length)
+      const fresh = async (name?: string) => (hasContent(cur) || !cur ? await createProject(name) : cur)
+      if (item.kind === 'text') {
+        const url = findUrl(item.text)
+        if (url) {
+          const p = await fresh()
+          if (!p) return null
+          void importLink(url)
+          return 'beat'
+        }
+        // Text ohne Link = Songtext: jede Zeile ein Takt
+        const lines = item.text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+        if (!lines.length) return null
+        const p = await fresh(item.subject?.slice(0, 60) || undefined)
+        if (!p) return null
+        let l = emptyLyrics()
+        lines.forEach((line, i) => (l = setText(l, { t: 'bar', bar: i + 1 }, line)))
+        updateProject((x) => ({ ...x, lyrics: l }))
+        return 'text'
+      }
+      if (item.error || !item.path) {
+        setImportState({ stage: 'error', message: item.error ?? 'Geteilte Datei fehlt.' })
+        return 'beat'
+      }
+      const name = item.name ?? 'geteilt'
+      const mime = item.mime ?? 'application/octet-stream'
+      try {
+        const blob = await readSharedFile(item.path, mime)
+        if (/\.zip$/i.test(name) || mime.includes('zip')) {
+          await restoreProject(blob)
+          return 'beat'
+        }
+        const p = await fresh()
+        if (!p) return null
+        await importFile(new File([blob], name, { type: mime.startsWith('audio/') ? mime : '' }))
+        return 'beat'
+      } catch (e) {
+        setImportState({ stage: 'error', message: (e as Error).message })
+        return 'beat'
+      } finally {
+        await deleteSharedFile(item.path)
+      }
+    },
+    [createProject, importLink, importFile, restoreProject, updateProject],
+  )
+
+  /** Offenes Projekt neu aus dem Speicher lesen (nach dem Aufräumen) */
+  const reloadProject = useCallback(async () => {
+    const s = storageRef.current
+    const cur = projectRef.current
+    if (!s) return
+    await refreshList(s)
+    if (!cur) return
+    const p = await s.getProject(cur.id)
+    if (p) {
+      projectRef.current = p
+      setProject(p)
+    }
+  }, [refreshList])
+
   const setTrim = useCallback(
     (start: number, end: number, persist: boolean) => {
       const dur = audio?.buffer.duration ?? 0
@@ -430,16 +693,30 @@ export function useStudio() {
    * Songtext ändern. Wird sofort angezeigt und kurz nach dem letzten Tastendruck
    * gespeichert (nicht bei jedem Buchstaben in die Datenbank).
    */
+  /** Kurz nach der letzten Änderung speichern (nicht bei jedem Tastendruck/Reglerschritt) */
+  const scheduleSave = useCallback(() => {
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = 0
+      if (projectRef.current) void save(projectRef.current)
+    }, 800)
+  }, [save])
+
   const updateLyrics = useCallback(
     (fn: (l: Lyrics) => Lyrics) => {
       updateProject((p) => ({ ...p, lyrics: fn(p.lyrics ?? emptyLyrics()) }), false)
-      window.clearTimeout(saveTimer.current)
-      saveTimer.current = window.setTimeout(() => {
-        saveTimer.current = 0
-        if (projectRef.current) void save(projectRef.current)
-      }, 800)
+      scheduleSave()
     },
-    [updateProject, save],
+    [updateProject, scheduleSave],
+  )
+
+  /** Mix-Regler ändern (wirkt sofort, wird kurz danach gespeichert) */
+  const updateMix = useCallback(
+    (fn: (m: MixSettings) => MixSettings) => {
+      updateProject((p) => ({ ...p, mix: fn(normalizeMix(p.mix)) }), false)
+      scheduleSave()
+    },
+    [updateProject, scheduleSave],
   )
 
   // ---- Takes (Phase 4)
@@ -471,39 +748,125 @@ export function useStudio() {
     return p
   }, [])
 
-  /** Hörbare Takes an den Player geben; fehlendes Audio nachladen und dann nochmal. */
+  /** Autotune-Fassung eines Takes (einmal im Hintergrund berechnen, dann aus dem Zwischenspeicher) */
+  const tunedFor = useCallback(
+    (fileId: string, raw: AudioBuffer, mode: 'soft' | 'hard', sc: Scale): Promise<AudioBuffer | null> => {
+      const key = tuneKey(fileId, mode, sc)
+      const have = tunedBuffers.current.get(key)
+      if (have) return Promise.resolve(have)
+      if (tuneFailed.current.has(key)) return Promise.resolve(null)
+      let p = tuning.current.get(key)
+      if (!p) {
+        setAutotuneBusy((n) => n + 1)
+        p = autotuneSamples(raw.getChannelData(0), raw.sampleRate, sc, mode)
+          .then((samples) => {
+            const b = audioContext().createBuffer(1, Math.max(1, samples.length), raw.sampleRate)
+            b.getChannelData(0).set(samples)
+            tunedBuffers.current.set(key, b)
+            return b
+          })
+          .catch(() => {
+            tuneFailed.current.add(key)
+            return null
+          })
+          .finally(() => {
+            tuning.current.delete(key)
+            setAutotuneBusy((n) => n - 1)
+          })
+        tuning.current.set(key, p)
+      }
+      return p
+    },
+    [],
+  )
+
+  /** Hörbare Takes an den Player geben; fehlendes Audio (oder Autotune) nachladen und dann nochmal. */
   const refreshVocals = useCallback(() => {
-    const rec = projectRef.current?.recording
+    const p = projectRef.current
+    const rec = p?.recording
     const clips = rec ? resolveClips(rec, vocalOpts.current) : []
+    const mix = normalizeMix(p?.mix)
+    const sc = scaleOf(p)
     const ready: VocalClip[] = []
-    const missing: string[] = []
+    const missing: Promise<unknown>[] = []
     for (const c of clips) {
-      const buffer = takeBuffers.current.get(c.fileId)
-      if (buffer) ready.push({ buffer, start: c.start, from: c.from, to: c.to })
-      else if (!takeFailed.current.has(c.fileId)) missing.push(c.fileId)
+      const raw = takeBuffers.current.get(c.fileId)
+      if (!raw) {
+        if (!takeFailed.current.has(c.fileId)) missing.push(loadTake(c.fileId))
+        continue
+      }
+      let buffer = raw
+      const mode = mix.lanes[c.lane].fx.autotune
+      if (mode !== 'off') {
+        const tuned = tunedBuffers.current.get(tuneKey(c.fileId, mode, sc))
+        if (tuned) buffer = tuned
+        else if (!tuneFailed.current.has(tuneKey(c.fileId, mode, sc))) missing.push(tunedFor(c.fileId, raw, mode, sc))
+      }
+      ready.push({ buffer, start: c.start, from: c.from, to: c.to, lane: c.lane, gain: takeGain(c.peak) })
     }
     player.setVocals(ready)
     if (missing.length) {
-      const pid = projectRef.current?.id
-      void Promise.all(missing.map(loadTake)).then(() => {
+      const pid = p?.id
+      void Promise.all(missing).then(() => {
         if (projectRef.current?.id === pid) refreshVocals()
       })
     }
-  }, [player, loadTake])
+  }, [player, loadTake, tunedFor])
+
+  /** Alle hörbaren Takes fertig geladen (inkl. Autotune) – für den Export */
+  const collectClips = useCallback(
+    async (lanes?: VocalLane[]): Promise<VocalClip[]> => {
+      const p = projectRef.current
+      const rec = p?.recording
+      if (!rec) return []
+      const mix = normalizeMix(p.mix)
+      const sc = scaleOf(p)
+      const out: VocalClip[] = []
+      for (const c of resolveClips(rec, {})) {
+        if (lanes && !lanes.includes(c.lane)) continue
+        const raw = await loadTake(c.fileId)
+        if (!raw) continue
+        const mode = mix.lanes[c.lane].fx.autotune
+        const buffer = mode === 'off' ? raw : ((await tunedFor(c.fileId, raw, mode, sc)) ?? raw)
+        out.push({ buffer, start: c.start, from: c.from, to: c.to, lane: c.lane, gain: takeGain(c.peak) })
+      }
+      return out
+    },
+    [loadTake, tunedFor],
+  )
 
   // Neues Projekt: Zwischenspeicher leeren
   const projectId = project?.id
   useEffect(() => {
     takeBuffers.current.clear()
     takeFailed.current.clear()
+    tunedBuffers.current.clear()
+    tuneFailed.current.clear()
     vocalOpts.current = {}
   }, [projectId])
 
-  // Takes geändert (aufgenommen, gewählt, gelöscht, stumm): neu an den Player
+  // Neuer Beat / anderer Zuschnitt / Projektwechsel: Übe-Tempo zurück auf 100 %
+  const trimKey = `${project?.id}|${project?.beat?.fileId}|${project?.beat?.trimStart}|${project?.beat?.trimEnd}|${audio ? 1 : 0}`
+  useEffect(() => {
+    tempoRun.current++
+    if (player.rate !== 1) player.setTempo(1, null)
+    setTempoState((t) => (t.rate === 1 && !t.busy ? t : { rate: 1, busy: false }))
+  }, [trimKey, player])
+
+  // Mix-Einstellungen an die Wiedergabe (wirkt in allen Modi)
+  const mixSettings = useMemo(() => normalizeMix(project?.mix), [project?.mix])
+  const bpm = project?.analysis && project.beat && project.analysis.fileId === project.beat.fileId ? project.analysis.bpm : null
+  useEffect(() => {
+    player.setMix(mixSettings, bpm)
+  }, [player, mixSettings, bpm])
+
+  // Takes geändert (aufgenommen, gewählt, gelöscht, stumm) oder Autotune/Tonart: neu an den Player
   const recording = project?.recording
+  const sc = scaleOf(project)
+  const tuneSig = `${mixSettings.lanes.main.fx.autotune}${mixSettings.lanes.double.fx.autotune}${mixSettings.lanes.adlib.fx.autotune}|${sc.tonic}${sc.mode}`
   useEffect(() => {
     refreshVocals()
-  }, [recording, projectId, refreshVocals])
+  }, [recording, projectId, tuneSig, refreshVocals])
 
   /** Während der Aufnahme / beim Vorhören andere Spur-Auswahl hören. Wirkt sofort. */
   const setVocalOpts = useCallback(
@@ -597,9 +960,29 @@ export function useStudio() {
     renameProject,
     importFile,
     importLink,
+    restoreProject,
+    reloadProject,
+    handleShared,
     setTrim,
     commitProject,
     updateLyrics,
+    /** Audio, das als Beat spielt (Original oder Instrumental aus der Vocal-Trennung) */
+    beatBuffer: (project?.instrumental?.on && instBuffer) || audio?.buffer || null,
+    /** Gibt es ein Instrumental zum aktuellen Beat? */
+    hasInstrumental: !!instBuffer && project?.instrumental?.sourceFileId === project?.beat?.fileId,
+    sepState,
+    clearSepState: () => setSepState(null),
+    removeVocals,
+    setInstrumentalOn,
+    deleteInstrumental,
+    tempo,
+    setTempo,
+    mix: mixSettings,
+    updateMix,
+    autotuneBusy,
+    collectClips,
+    updateProject,
+    scheduleSave,
     flushPending,
     recBusy,
     setRecBusy,

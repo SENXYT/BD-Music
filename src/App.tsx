@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { onShared } from './native/share'
 import { BeatScreen } from './screens/BeatScreen'
-import { PlaceholderScreen } from './screens/PlaceholderScreen'
+import { MixScreen } from './screens/MixScreen'
+import { ExportScreen } from './screens/ExportScreen'
 import { RecScreen } from './screens/RecScreen'
 import { ProjectsScreen } from './screens/ProjectsScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -21,6 +23,21 @@ export default function App() {
   const studio = useStudio()
   const [mode, setMode] = useState<Mode>('beat')
   const [overlay, setOverlay] = useState<null | 'projects' | 'settings'>(null)
+  const studioRef = useRef(studio)
+  studioRef.current = studio
+  const ready = !!studio.storage
+
+  // Inhalte aus dem Android-Teilen-Menü (YouTube-Link, Audio, Songtext, Projekt-ZIP)
+  useEffect(() => {
+    if (!ready) return
+    return onShared(async (item) => {
+      const st = studioRef.current
+      if (st.recBusy) return
+      setOverlay(null)
+      const m = await st.handleShared(item)
+      if (m) setMode(m)
+    })
+  }, [ready])
 
   if (studio.fatal) {
     return <div className="p-6 text-[17px] text-warn">{studio.fatal}</div>
@@ -73,7 +90,11 @@ export default function App() {
               key={m.id}
               type="button"
               aria-current={active ? 'page' : undefined}
-              onClick={() => setMode(m.id)}
+              onClick={() => {
+                // Übe-Tempo nur in BEAT/TEXT; Aufnahme, Mix und Export immer im Originaltempo
+                if (m.id === 'rec' || m.id === 'mix' || m.id === 'exp') void studio.setTempo(1)
+                setMode(m.id)
+              }}
               disabled={studio.recBusy && !active}
               className={`flex h-11 disabled:opacity-40 items-center justify-center gap-[5px] text-[16px] tracking-[0.08em] ${
                 i > 0 ? 'border-l border-line' : ''
@@ -90,20 +111,8 @@ export default function App() {
         {mode === 'beat' && <BeatScreen studio={studio} />}
         {mode === 'text' && <TextScreen studio={studio} />}
         {mode === 'rec' && <RecScreen studio={studio} />}
-        {mode === 'mix' && (
-          <PlaceholderScreen
-            title="MIX"
-            phase={5}
-            items={['Lautstärke, EQ, Kompressor, De-Esser, Hall, Delay', 'Autotune in der Tonart', 'Presets: Clean, Trap, Old School, Melodic', 'Master auf -14 LUFS']}
-          />
-        )}
-        {mode === 'exp' && (
-          <PlaceholderScreen
-            title="EXPORT"
-            phase={6}
-            items={['Song als mp3/wav in den Musik-Ordner', 'Nur Vocals / einzelne Spuren', 'Projekt als ZIP sichern & laden']}
-          />
-        )}
+        {mode === 'mix' && <MixScreen studio={studio} />}
+        {mode === 'exp' && <ExportScreen studio={studio} />}
       </main>
     </Shell>
   )

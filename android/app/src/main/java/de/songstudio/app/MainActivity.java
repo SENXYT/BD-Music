@@ -9,6 +9,9 @@ public class MainActivity extends BridgeActivity {
         // Eigene Plugins vor super.onCreate registrieren
         registerPlugin(LinkImportPlugin.class);
         registerPlugin(ScreenPlugin.class);
+        registerPlugin(ExportPlugin.class);
+        registerPlugin(ModelPlugin.class);
+        registerPlugin(SharePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

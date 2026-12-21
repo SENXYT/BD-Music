@@ -130,6 +130,66 @@ export interface Recording {
   muted: VocalLane[]
 }
 
+/** Mix-Vorlagen (Phase 5) */
+export type MixPresetId = 'clean' | 'trap' | 'oldschool' | 'melodic'
+export type AutotuneMode = 'off' | 'soft' | 'hard'
+export type DelayNote = '1/4' | '1/8' | '1/8.'
+
+/** Effekte einer Gesangs-Spur. Alle Werte so, wie sie auf den Reglern stehen. */
+export interface VocalFx {
+  /** Low-Cut (Hochpass) in Hz */
+  lowCut: number
+  /** EQ in dB: Tiefen (~200 Hz), Mitten (~3 kHz, Präsenz), Höhen (~10 kHz, Luft) */
+  low: number
+  mid: number
+  high: number
+  /** Kompressor 0..1 */
+  comp: number
+  /** De-Esser (scharfe S-Laute) 0..1 */
+  deess: number
+  /** Anteil Hall / Echo 0..1 */
+  reverb: number
+  delay: number
+  autotune: AutotuneMode
+}
+
+export interface LaneMix {
+  /** Lautstärke in dB (0 = unverändert) */
+  volume: number
+  /** Panorama −1 (links) … +1 (rechts) */
+  pan: number
+  fx: VocalFx
+}
+
+export interface BeatMix {
+  volume: number
+  /** Bass in dB */
+  low: number
+  /** „Platz für die Stimme“: Mitten im Beat absenken, 0..1 */
+  space: number
+}
+
+export interface MixSettings {
+  v: 1
+  /** zuletzt gewählte Vorlage; `custom`, sobald etwas von Hand geändert wurde */
+  preset: MixPresetId | 'custom'
+  /** Vorlage, von der die Änderungen ausgingen (für „TRAP · GEÄNDERT“) */
+  basePreset: MixPresetId
+  beat: BeatMix
+  lanes: Record<VocalLane, LaneMix>
+  /** Hall-Größe 0..1 */
+  reverbSize: number
+  delayNote: DelayNote
+  master: {
+    /** Ziel-Lautheit in LUFS; null = nicht anpassen */
+    target: number | null
+    /** zuletzt gemessene Verstärkung, damit die Wiedergabe ungefähr wie der Export klingt */
+    gainDb: number
+    /** zuletzt gemessene Lautheit (vor der Anpassung) */
+    measuredLufs: number | null
+  }
+}
+
 export interface Project {
   id: string
   name: string
@@ -141,6 +201,9 @@ export interface Project {
   analysis?: BeatAnalysis
   lyrics?: Lyrics
   recording?: Recording
+  mix?: MixSettings
+  /** Instrumental aus der Vocal-Trennung (Phase 6): ersetzt beim Abspielen den Original-Beat */
+  instrumental?: { fileId: string; sourceFileId: string; createdAt: number; on: boolean }
 }
 
 export interface ProjectSummary {
@@ -186,6 +249,8 @@ export interface StorageBackend {
    */
   adoptNativeFile?(meta: Omit<StoredFile, 'createdAt'>, nativePath: string): Promise<StoredFile>
   getFile(id: string): Promise<Blob | null>
+  /** Nur Android: Pfad der Datei relativ zum App-Datenordner (für Teilen / Musik-Ordner) */
+  nativePath?(id: string): Promise<string | null>
   getFileMeta(id: string): Promise<StoredFile | null>
   deleteFile(id: string): Promise<void>
   listFiles(filter?: { projectId?: string; kind?: FileKind }): Promise<StoredFile[]>

@@ -1,0 +1,9 @@
+Wortliste de.txt (Reimvorschläge im TEXT-Modus)
+
+Quelle: FrequencyWords von Hermit Dave, Datei content/2018/de/de_50k.txt
+https://github.com/hermitdave/FrequencyWords
+Daten aus OpenSubtitles 2018 (http://www.opensubtitles.org/).
+
+Lizenz: Creative Commons BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+Änderungen: nur Wörter aus Kleinbuchstaben (a–z, ä, ö, ü, ß) mit 2–18 Zeichen,
+die 40.000 häufigsten, ohne Häufigkeitszahlen. Diese Datei steht ebenfalls unter CC BY-SA 4.0.

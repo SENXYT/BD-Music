@@ -23,15 +23,16 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | Datei-Import mp3/wav/m4a | WebView `decodeAudioData`, Originaldatei wird gespeichert (kein WAV-Umwandeln nötig) | gering |
 | Zuschneiden | Nicht-destruktiv: Start/Ende als Projektdaten | gering |
 | Beat-Analyse | TypeScript/WASM im Web Worker (Onset/Tempo, Chroma-Tonart, Novelty-Struktur) | Genauigkeit testen |
-| Vocal-Trennung | Demucs/htdemucs als ONNX-Modell im Worker (onnxruntime-web) | Langsam auf dem Handy (mehrere Minuten pro Song), großer Download/Model (~80 MB) |
+| Vocal-Trennung | **umgesetzt:** Spleeter 2-Stems als ONNX (sherpa-onnx, fp16) im Worker (onnxruntime-web, WASM) | 1–3 Min. pro Song auf dem Handy (geschätzt), Download 35 MB einmalig |
 
 ### Build ohne Programmierkenntnisse
 - APK wird automatisch über **GitHub Actions** gebaut und als Release `apk-latest` veröffentlicht. Nutzer lädt die APK auf dem Handy herunter.
 
 ### Lokaler Android-Build in der Claude-Sitzung (Anleitung für Claude)
-- Umgebung „bd-music“ erlaubt `dl.google.com` (Android-SDK). SDK nach `/opt/android-sdk` installieren (cmdline-tools → `sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"`).
+- Umgebung „bd-music“ erlaubt `dl.google.com` (Android-SDK). SDK nach `/opt/android-sdk` installieren (cmdline-tools → `sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"`).
 - **Node 24 nötig** (Capacitor-CLI 9): Tarball von nodejs.org nach `/opt/node24`, dann `export PATH=/opt/node24/bin:$PATH`.
-- Maven Central liefert oft 429 → lokal Init-Skript `~/.gradle/init.d/central-mirror.gradle`, das auf `https://maven-central.storage-download.googleapis.com/maven2/` umleitet (nicht ins Repo).
+- Maven Central liefert oft 429 → lokal Init-Skript `~/.gradle/init.d/central-mirror.gradle`, das auf `https://maven-central.storage-download.googleapis.com/maven2/` umleitet (nicht ins Repo). Inhalt: `beforeSettings` + `allprojects` → bei jedem `MavenArtifactRepository` mit `repo.maven.apache.org` die URL auf den Spiegel setzen (`repositories.all { … }`).
+- Prüfstände: `npx tsx scripts/eval-{syllables,takes,mix,rhymes}.ts`, `eval-analysis.ts <ordner>` (Testbeats per `gen_test_beats.py`), `eval-separate.ts` (braucht Modell + Testdaten, siehe Kopf der Datei). Playwright: System-`node` benutzen (dort ist `playwright` global), App über `npx vite preview` (Port 4173).
 - Signieren lokal: `SONGSTUDIO_KS_PASS` = Zeile 5 aus `SIGNING-KEY-PRIVAT.txt`, Keystore `android/app/songstudio.keystore` (beides nicht im Repo; Backup im Scratchpad, geht mit der Sitzung verloren).
 - Build: `npm run build && npx cap sync android && cd android && ./gradlew assembleDebug`
 
@@ -48,14 +49,15 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | 2 | Beat-Analyse on-device + Anzeige (Takte, Abschnitte, Einstieg, Silben) | **gebaut, wartet auf Nutzer-Test** |
 | 3 | Text-Editor mit Takt-Raster und Silbenzähler | **gebaut, wartet auf Nutzer-Test** |
 | 4 | Aufnahme mit Teleprompter und Takes | **gebaut, wartet auf Nutzer-Test** |
-| 5 | Mix & Master | offen |
-| 6 | Vocal-Trennung, Export (Song/Spuren, Musik-Ordner), ZIP-Projekt-Export/-Import, Speicherverwaltung, Reime, Loop/Tempo | offen |
-| 7 | Share-Target, Feinschliff, Installationsanleitung APK | offen |
+| 5 | Mix & Master | **gebaut, wartet auf Nutzer-Test** |
+| 6 | Vocal-Trennung, Export (Song/Spuren, Musik-Ordner), ZIP-Projekt-Export/-Import, Speicherverwaltung, Reime, Loop/Tempo | **gebaut, wartet auf Nutzer-Test** |
+| 7 | Share-Target, Feinschliff, Installationsanleitung APK | **gebaut, wartet auf Nutzer-Test** |
 
 ## Aktueller Stand
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`, Modus-Schalter oben (BEAT/TEXT/REC/MIX/EXP).
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
-- Phase 1 fertig. Phase 2 (Analyse), Phase 3 (Text) und Phase 4 (Aufnahme) gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Phase 5).
+- Phase 1 fertig. Phasen 2–7 gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Fehler beheben).
+- Phasen 5–7 auf Branch `claude/hopeful-hypatia-2nunfh` (baut auf Phase 4 auf). Nutzer wollte „alle restlichen Phasen auf einmal“ (21.12.2026) → Design-Entscheidungen ohne Rückfrage getroffen, siehe „Entscheidungen Phase 5–7“; auf Wunsch ändern.
 - Phase 3 lag auf Branch `claude/affectionate-gates-ltz7bo`; Phase 4 baut darauf auf (Branch `claude/affectionate-mayer-csf5hg`).
 - Nutzer-Entscheidungen Phase 3 (20.12.2026): **Zeilen-Raster** (jede Zeile = ein Takt, Nummer links, Silben rechts) und **Hook als Baustein** (einmal schreiben, in allen Hooks wiederholt, pro Hook auf eigenen Text umschaltbar).
 - Nutzer-Entscheidungen Phase 4 (20.12.2026): Teleprompter **„Große Zeile“** (aktueller Takt groß, davor klein, danach mittel/klein, Schlag-Kästchen), **abschnittweise** aufnehmen mit Takes + Punch-in, **3 Spuren** Haupt/Double/Adlib.
@@ -81,6 +83,41 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - [x] Prüfstand `scripts/eval-takes.ts`: 15/15 (Auftakt/Ausklingen, Punch-in, Vorhören, Stumm, Abwählen).
 - [x] Browser-Test (Playwright, Preview-Build, Fake-Mikro): 3 Takes + Punch-in (AKTIV/AKTIV (TEILS)/NEHMEN), Double-Spur, Verwerfen, früh stoppen, Neuladen, BEAT/TEXT mit Spuren, keine Konsolenfehler. **Loopback-Test** (Ausgang → „Mikro“): Latenz gemessen 22 ms (8/8), aufgenommener Beat liegt 0,4 ms neben dem Original.
 - [ ] Nutzer-Test auf dem Handy (Mikro-Berechtigung, Latenz messen, Sync mit Kabel-Kopfhörern, Bildschirm bleibt an)
+
+## Entscheidungen Phase 5–7 (ohne Rückfrage, änderbar)
+- MIX: 4 Vorlagen CLEAN/TRAP/OLDSCHOOL/MELODIC; jede Regler-Änderung → „· GEÄNDERT“ (preset 'custom', `basePreset` bleibt). Kanäle Beat/Haupt/Double/Adlib mit Fader −24…+6 dB; Effekte pro Spur als Fader (keine Drehregler: auf dem Handy besser bedienbar). Autotune AUS/SANFT/HART nach Tonart der Analyse (sonst chromatisch).
+- Master: Ziel −14 LUFS (Standard) / −10 / AUS; Limiter −1 dBFS (AUS: nur Spitzen −0,3). Export „NUR GESANG“ und Spuren ohne Lautheits-Anpassung.
+- Export: MP3 320 kbit/s oder WAV 16 Bit (Spuren: WAV 24 Bit in einer ZIP). Dateiname = Projektname (+ „ - Acapella“/„ - Instrumental“/„ - Spuren“). Exporte bleiben in der App (Liste), SPEICHERN kopiert nach Musik/Song-Studio (ZIP: Download/Song-Studio).
+- Sicherung: ZIP mit `songstudio.json` + `audio/` + `text.txt`; Laden legt immer ein NEUES Projekt an (neue IDs, Name + „(Kopie)“ bei Gleichheit).
+- Vocal-Trennung: Spleeter 2-Stems (fp16-ONNX aus sherpa-onnx, 2×19,7 MB, Download 35 MB .tar.bz2 von k2-fsa-GitHub-Release `source-separation-models`) mit onnxruntime-web (WASM, 1 Thread) im Worker. Instrumental = Original × (1 − Stimm-Maske), über 11 kHz unverändert. Gespeichert als WAV 16 Bit 44,1 kHz (kind 'beat'), Umschalter ORIGINAL/OHNE GESANG.
+- Tempo: 70–120 % in 5er-Schritten (WSOLA, Tonhöhe bleibt), nur BEAT/TEXT; Takes dabei stumm; zurück auf 100 % bei REC/MIX/EXP, neuem Beat oder Zuschnitt.
+- Reime: eigene Lautregeln (`rhymes.ts`), Wortliste 40.000 häufigste Wörter (FrequencyWords, CC BY-SA 4.0), Vorschläge für das letzte Wort der Zeile davor; Antippen hängt an die aktuelle Zeile an.
+- Teilen-Ziel: Link → neues Projekt + Link-Import; Audio → neues Projekt + Import; Text ohne Link → neues Projekt, jede Zeile ein Takt; ZIP → Sicherung laden. Ist das offene Projekt leer, wird es benutzt.
+
+## Fortschritt Phase 5 (Mix & Master)
+- [x] `Project.mix` (`MixSettings` in `storage/types.ts`), `src/mix/presets.ts` (Vorlagen, `normalizeMix`), `src/mix/graph.ts` (`MixGraph`: Beat-EQ, Spur-Kette HP→EQ→De-Esser→Kompressor→Panorama→Fader, Hall/Echo-Busse, Master-Glue + Limiter, Pegel), `src/mix/worklet.ts` (eigene Kompressor/De-Esser/Limiter ohne Latenz – native DynamicsCompressor hätte ~6 ms Lookahead → Takes verrutschen)
+- [x] Takes werden vor den Effekten auf Spitze 0,7 normiert (`takeGain`), Wiedergabe in allen Modi durch dasselbe Mischpult; Klick geht nicht durchs Mischpult
+- [x] `src/dsp/`: Autotune (YIN + PSOLA), Tempo (WSOLA), Lautheit (BS.1770-4) + Master (`finalizeMaster`), Worker + Client
+- [x] `src/mix/render.ts`: Offline-Rendern (gleicher Graph) + Master im Worker
+- [x] `src/screens/MixScreen.tsx`; Prüfstand `scripts/eval-mix.ts` 23/23; Browser-Test ok (Lautheit −14,2 LUFS)
+- [ ] Nutzer-Test (klingen die Vorlagen gut? Autotune-Stärke? Lautheit?)
+
+## Fortschritt Phase 6
+- [x] Export `src/screens/ExportScreen.tsx`, `src/export/` (MP3 per `wasm-media-encoders` im Worker, WAV, `backup.ts` ZIP mit fflate), `src/native/files.ts` + `ExportPlugin.java` (MediaStore Musik/Download, Teilen über FileProvider; bis Android 9 WRITE_EXTERNAL_STORAGE)
+- [x] Sicherung laden: PROJEKTE → SICHERUNG LADEN (ZIP) (`studio.restoreProject`)
+- [x] Speicherverwaltung `src/storage/cleanup.ts` + Einstellungen (Bericht pro Projekt, nicht gewählte Takes / Exporte / Temp+verwaiste löschen, KI-Modell löschen)
+- [x] Tempo (`studio.setTempo`, `TempoControl` im BEAT-Modus)
+- [x] Vocal-Trennung `src/separate/` (`spleeter.ts` STFT/Maske/ISTFT, `worker.ts` ORT, `client.ts`, `models.ts` Laden/Download), `ModelPlugin.java` (Download + .tar.bz2 entpacken mit commons-compress), `player.swapBuffer`, `studio.beatBuffer` = Instrumental wenn AN. Prüfstand `scripts/eval-separate.ts` 3/3 (SI-SDR 3,1 → 10,2 dB). Browser: 2:13-Song in ~32 s (PC).
+- [x] Reime `src/lyrics/rhymes.ts`, `rhymeLoader.ts`, `public/reime/de.txt` (+ LIZENZ.txt), `src/screens/RhymePanel.tsx`, Taste REIME im TEXT-Modus. Prüfstand `scripts/eval-rhymes.ts` 23/23
+- [x] Browser-Test (Playwright): Export MP3/WAV/Acapella/Instrumental/Spuren, Download, Sicherung + Laden (Takes/Analyse da), Aufräumen, Tempo 90 %, Vocal-Trennung (Modell per Route), Umschalten während PLAY, Reime + Einfügen – keine Konsolenfehler
+- [ ] Nutzer-Test auf dem Handy: Musik-Ordner, Teilen, ZIP in Drive, Modell-Download + Dauer der Trennung
+
+## Fortschritt Phase 7
+- [x] Teilen-Ziel: Intent-Filter (SEND text/plain, audio/*, application/zip; VIEW audio/*), `SharePlugin.java` (Datei → `incoming/`, Event „shared“ bleibt bis die App zuhört), `src/native/share.ts`, `studio.handleShared`, App wechselt in den passenden Modus
+- [x] Feinschliff: Platzhalter entfernt (PlaceholderScreen gelöscht, keine PhaseTags mehr), Lizenzen in Einstellungen + README
+- [x] README: Anleitungen für alle Modi, Installation/Updates, Teilen, Speicher
+- [x] Lokaler Android-Build: APK baut (alle Plugins kompilieren), ~113 MB (+15 MB ONNX-Runtime-WASM)
+- [ ] Nutzer-Test: Teilen aus YouTube/Datei-Manager/WhatsApp
 
 ## Plan Phase 2 (Beat-Analyse)
 - Eigene DSP in TypeScript (`src/analysis/`), läuft im Web Worker, keine externe Bibliothek. Testbar in Node mit synthetischen Beats (`scripts/`).
@@ -137,9 +174,14 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - `scripts/eval-syllables.ts` Prüfstand Silbenzähler
 - `src/recording/` Aufnahme (`mic.ts` Mikro + Worklet, `latency.ts` Messung, `takes.ts` Takes/Spuren/Auftakt, `wav.ts`), `src/screens/RecScreen.tsx` + `Teleprompter.tsx` REC-Modus, `src/native/screen.ts` Bildschirm an
 - `scripts/eval-takes.ts` Prüfstand Takes
+- `src/mix/` Mischpult (graph, worklet, presets, render), `src/dsp/` Autotune/Tempo/Lautheit (+ worker/client), `src/screens/MixScreen.tsx`, `scripts/eval-mix.ts`
+- `src/export/` (encode/worker/wav/backup), `src/screens/ExportScreen.tsx`, `src/native/files.ts` (Musik-Ordner/Teilen), `src/native/share.ts` (Teilen-Ziel)
+- `src/separate/` Vocal-Trennung, `scripts/eval-separate.ts`
+- `src/storage/cleanup.ts` Speicherverwaltung
+- `src/lyrics/rhymes.ts` + `rhymeLoader.ts`, `src/screens/RhymePanel.tsx`, `public/reime/`, `scripts/eval-rhymes.ts`
 - `scripts/gen_test_beats.py` + `scripts/eval-analysis.ts` Prüfstand (DEBUG=1 für Zwischenwerte, CUT=s für Anschnitt)
 - `src/screens/` Beat, Projekte, Einstellungen, Platzhalter; `src/ui/` Bedienelemente, Wellenform, Icons
-- `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin + ScreenPlugin
+- `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin + ScreenPlugin + ExportPlugin + ModelPlugin + SharePlugin
 - Signatur: Schlüssel NIE ins Repo (Repo ist öffentlich). CI holt ihn aus Secrets `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`; ohne Secrets signiert Gradle mit zufälligem Debug-Schlüssel (dann kein Update über alte APK möglich). Lokal: `android/app/songstudio.keystore` + Env `SONGSTUDIO_KS_PASS` (beides gitignored/nicht im Repo).
 
 ## Entscheidungen
@@ -158,12 +200,20 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Kein Zugriff auf GitHub-Actions-Logs aus der Claude-Umgebung (Proxy sperrt `/actions`); Check-Runs (Status) sind lesbar → Fehler lieber lokal nachbauen.
 - Release-Build hat `minifyEnabled true` → vor Nutzung ProGuard-Regeln für youtubedl-android/Jackson ergänzen (aktuell nur Debug-Build im Einsatz).
 - Kein Emulator in der Sitzung: SQLite-Speicher und Link-Import sind nur kompiliert, nicht ausgeführt.
-- Tempo-Regler und „Vocals entfernen“ sind sichtbar, aber deaktiviert (Phase 6).
+- Neu in Phase 5–7, auf dem Gerät ungetestet: ExportPlugin (MediaStore, Teilen), ModelPlugin (Download von GitHub, Entpacken), SharePlugin (Intent-Filter). Nur kompiliert.
+- Vocal-Trennung: WASM mit 1 Thread (SharedArrayBuffer geht in der WebView nicht ohne Cross-Origin-Isolation) → auf dem Handy geschätzt 1–3 Min. pro Song; Speicherbedarf ~250 MB bei 4-Min.-Song (Worker). Falls zu langsam/abstürzt: nativ mit onnxruntime-android (Java) rechnen. Stimmreste bleiben (Spleeter-Grenze, Maske nur bis 11 kHz).
+- Modell-Quelle ist das GitHub-Release von k2-fsa/sherpa-onnx (`source-separation-models`). Wird es umbenannt, URL in `src/separate/models.ts` anpassen.
+- Export/Render rechnet den ganzen Song im Speicher (Float32): ~60 MB pro 3 Min. Stereo; Spuren-ZIP mit 24-Bit-WAV wird groß (~30 MB pro Spur und 3 Min.).
+- Reime: Lautregeln aus der Schreibweise, Vokallänge geraten (wachen/machen gilt als Reim), englische Wörter nur grob; Wortliste klein geschrieben (Nomen werden klein eingefügt).
 - Aufnahme (Phase 4) auf dem Gerät ungetestet. Risiken: Android-WebView schaltet bei offenem Mikro evtl. in den Telefon-Modus (leiser/anderer Ausgang) – mit `echoCancellation:false` sollte das nicht passieren; Bluetooth-Kopfhörer: Messung geht nicht (Mikro hört nichts), Latenz von Hand. Takes sind WAV (~5,8 MB/Minute bei 48 kHz) → Speicherverwaltung in Phase 6.
-- Takes spielen in allen Modi mit (BEAT/TEXT/REC); Lautstärke pro Spur kommt mit Phase 5 (MIX).
+- Takes spielen in allen Modi mit (BEAT/TEXT/REC/MIX), Lautstärke/Effekte pro Spur im MIX.
 
 ## Offene Fragen an den Nutzer
 - Repo ist öffentlich – soll es privat werden? (empfohlen für private App)
 - Bitte APK auf dem Handy testen: Datei-Import, YouTube-Link, Neustart der App (bleibt das Projekt?)
 - Phase 3 testen: Schreiben mit Handy-Tastatur (springt Enter in die nächste Zeile?), stimmen die Silben ungefähr, Hook-Baustein verständlich?
 - Phase 4 testen: Mikro-Erlaubnis, LATENZ MESSEN (welcher Wert?), mit Kabel-Kopfhörern aufnehmen – liegt der Take auf dem Beat? Teleprompter gut lesbar? Bleibt der Bildschirm an?
+- Phase 5 testen: Klingen die Vorlagen gut? Autotune zu stark/schwach? Ist der Export laut genug (−14 oder −10 LUFS)?
+- Phase 6 testen: Export → IN MUSIK SPEICHERN (im Musik-Player zu finden?), TEILEN (WhatsApp/Drive), Sicherung in Drive + wieder laden, VOCALS ENTFERNEN (Dauer? Qualität?), Tempo, Reime.
+- Phase 7 testen: In YouTube „Teilen“ → Song-Studio; Audio-Datei aus Datei-Manager teilen.
+- Design-Entscheidungen Phase 5–7 (siehe oben) ok so?

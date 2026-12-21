@@ -3,7 +3,7 @@
 Deine private App zum Songs-Bauen: Beat laden, analysieren, Text im Takt schreiben, aufnehmen, mixen und exportieren.
 Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein Server, deine Daten bleiben auf dem Gerät.
 
-## Stand: Phase 4 von 7
+## Stand: alle 7 Phasen gebaut – jetzt testen auf dem Handy
 
 | Funktion | Status |
 |---|---|
@@ -18,13 +18,20 @@ Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein S
 | Korrekturen: Tempo ½× / 2×, Takt 1 früher/später, 4/4 ↔ 3/4, Klick zum Prüfen | fertig |
 | Text schreiben im Takt-Raster (eine Zeile = ein Takt), Silbenzähler, Hook-Baustein | fertig, bitte testen |
 | Aufnahme mit Teleprompter, Vorzähler, Takes, Punch-in, 3 Spuren (Haupt/Double/Adlib) | fertig, bitte testen |
-| Mix, Export | Phasen 5–6 |
+| Mix & Master: Vorlagen, Lautstärke/Panorama pro Spur, EQ, Kompressor, De-Esser, Hall, Echo, Autotune, Lautheit −14/−10 LUFS | fertig, bitte testen |
+| Export: ganzer Song, nur Gesang, Instrumental (MP3/WAV), Spuren einzeln, in den Musik-Ordner, Teilen | fertig, bitte testen |
+| Projekt-Sicherung als ZIP (z.B. Google Drive) und wieder laden | fertig, bitte testen |
+| Speicher aufräumen (alte Takes, Exporte, Reste) | fertig |
+| Vocals entfernen (Instrumental aus einem Song) | fertig, bitte testen (lädt einmalig ~35 MB) |
+| Tempo zum Üben (70–120 %, Tonhöhe bleibt) | fertig |
+| Reimvorschläge im TEXT-Modus | fertig |
+| Teilen aus anderen Apps (YouTube-Link, Audio, Text, ZIP → Song-Studio) | fertig, bitte testen |
 
 ## App aufs Handy (Android)
 
 Die APK wird bei jeder Änderung automatisch von GitHub gebaut. Du musst nichts installieren.
 
-### Einmalig: Signatur-Schlüssel bei GitHub hinterlegen
+### Einmalig: Signatur-Schlüssel bei GitHub hinterlegen (ist schon erledigt)
 
 Damit sich neue Versionen als **Update** installieren lassen (ohne Datenverlust), muss jede APK mit demselben privaten Schlüssel signiert sein. Der Schlüssel liegt nicht im öffentlichen Code, sondern als geheimer Eintrag („Secret“) bei GitHub:
 
@@ -43,7 +50,10 @@ Damit sich neue Versionen als **Update** installieren lassen (ohne Datenverlust)
 4. Tippe auf **Installieren**. Falls „Play Protect“ warnt: **Trotzdem installieren** (die App ist nicht im Play Store, darum kommt die Warnung).
 
 **Updates:** Lade einfach die neue APK herunter und installiere sie über die alte. Deine Projekte bleiben erhalten.
-**Achtung:** Wenn du die App *deinstallierst*, sind alle Projekte weg. Eine Sicherung als ZIP-Datei kommt in Phase 6.
+**Achtung:** Wenn du die App *deinstallierst*, sind alle Projekte weg. Mach vorher eine Sicherung (EXP → PROJEKT SICHERN).
+
+Beim ersten Start fragt Android später evtl. nach **Mikrofon** (für REC) – bitte zulassen. Für das Speichern in den
+Musik-Ordner braucht es ab Android 10 keine Erlaubnis.
 
 ## Beat-Analyse benutzen
 
@@ -93,9 +103,67 @@ Tipps:
 - **Bluetooth-Kopfhörer** verzögern stark, dort klappt das Messen nicht. Latenz dann von Hand einstellen (oft 150–250 ms) oder Kabel-Kopfhörer nehmen.
 - Pegel-Anzeige: grün ist gut, orange laut, rot = übersteuert (etwas weiter weg vom Mikro).
 
+## Tempo zum Üben (BEAT-Modus)
+
+Unter den Play-Tasten: **TEMPO ZUM ÜBEN** mit **−** und **+** (in 5-%-Schritten von 70 % bis 120 %). Der Beat wird langsamer
+oder schneller, die Tonhöhe bleibt gleich. Auf die Prozentzahl tippen = zurück auf 100 %.
+Bei anderem Tempo sind deine Takes stumm. In REC, MIX und EXP läuft immer das Original-Tempo.
+
+## Vocals entfernen (BEAT-Modus)
+
+Du hast nur einen Song mit Gesang statt eines Beats? Unten im BEAT-Modus **VOCALS ENTFERNEN (INSTRUMENTAL)** antippen.
+
+1. Beim ersten Mal lädt die App ein KI-Modell (ca. 35 MB, am besten im WLAN). Danach geht es ohne Internet.
+2. Die Trennung dauert auf dem Handy etwa 1–3 Minuten. App so lange offen lassen.
+3. Danach kannst du umschalten: **ORIGINAL** oder **OHNE GESANG**. Analyse, Text und Takes bleiben gleich.
+4. Ehrlich: Es bleiben oft leise Reste der Stimme (vor allem Hall und hohe Töne). Für Übung und Demos reicht es meist.
+
+## Mixen (MIX-Modus)
+
+1. **VORLAGE** wählen: **CLEAN** (natürlich), **TRAP** (Autotune hart, Echo auf Adlibs), **OLDSCHOOL** (trocken, warm) oder **MELODIC** (sanftes Autotune, mehr Hall).
+2. **KANÄLE**: Lautstärke von Beat, Haupt, Double und Adlib. **AN / STUMM** schaltet eine Spur aus.
+3. **EFFEKTE**: Erst oben den Kanal antippen (z.B. HAUPT), dann Regler: Low-Cut, Tiefen, Mitten, Höhen, Kompressor
+   (gleichmäßiger), De-Esser (weniger scharfe „S“), Hall, Echo, Panorama und **AUTOTUNE** (AUS / SANFT / HART, nach der Tonart des Beats).
+4. **RAUM**: Größe des Halls und Echo im Takt (1/4, 1/8 …).
+5. **MASTER · LAUTHEIT**: **−14 LUFS** für Spotify/YouTube, **−10 LUFS** für sehr laut. **LAUTHEIT PRÜFEN** rechnet den Song einmal durch
+   und stellt die Lautstärke passend ein. Der Export nutzt das automatisch.
+6. Doppeltippen auf einen Regler setzt ihn auf die Mitte (0) zurück. **ALLES AUF … ZURÜCKSETZEN** stellt die Vorlage wieder her.
+
+## Exportieren und sichern (EXP-Modus)
+
+1. **INHALT**: **GANZER SONG**, **NUR GESANG** (Acapella) oder **INSTRUMENTAL**. **FORMAT**: **MP3** (klein, zum Teilen) oder **WAV** (volle Qualität).
+2. **EXPORTIEREN** drücken. Dann **IN MUSIK SPEICHERN** (landet im Ordner *Musik/Song-Studio*, z.B. für deinen Musik-Player) oder **TEILEN** (WhatsApp, Google Drive …).
+3. **SPUREN EINZELN**: Beat und jede Gesangs-Spur als eigene WAV in einer ZIP-Datei, z.B. für ein Studio.
+4. **LETZTE EXPORTE**: alle fertigen Dateien dieses Projekts zum Anhören, Speichern, Teilen oder Löschen.
+5. **PROJEKT SICHERN**: das ganze Projekt (Beat, Text, Takes, Mix) als **eine ZIP-Datei** – **IN DOWNLOADS** (Ordner *Download/Song-Studio*) oder **TEILEN / DRIVE**.
+   **Laden:** Oben auf den Projektnamen → **SICHERUNG LADEN (ZIP)** → Datei wählen. Es entsteht ein neues Projekt (bei gleichem Namen mit „(Kopie)“).
+
+## Reime (TEXT-Modus)
+
+Oben **REIME** antippen. Die App schlägt Reime auf das **letzte Wort der Zeile davor** vor (du kannst das Wort auch selbst eintippen).
+Grün umrandet = echte Reime (*Nacht → macht, gedacht*), darunter **KLINGT ÄHNLICH** (*Nacht → Kraft, passt*).
+Antippen hängt das Wort an deine aktuelle Zeile an, die Tastatur bleibt offen.
+
+## Aus anderen Apps teilen
+
+In YouTube, im Datei-Manager, in WhatsApp oder Google Drive auf **Teilen** → **Song-Studio**:
+
+- **YouTube-Link** → neues Projekt, der Beat wird heruntergeladen und analysiert.
+- **Audio-Datei** (mp3, wav, m4a) → neues Projekt mit diesem Beat.
+- **Text** (z.B. aus Notizen) → neues Projekt, jede Zeile wird ein Takt im TEXT-Modus.
+- **Projekt-ZIP** (Sicherung) → wird als Projekt geladen.
+
+Ist das offene Projekt noch leer, wird es benutzt, sonst wird ein neues angelegt.
+
+## Speicher (Einstellungen)
+
+Oben rechts die Taste mit den drei Strichen (Einstellungen) → **SPEICHER**: wie viel Platz Beats, Takes und Exporte belegen, pro Projekt.
+**AUFRÄUMEN**: nicht gewählte Takes, Exporte (Kopien im Musik-Ordner bleiben) und Reste löschen – jeweils mit Nachfrage.
+Das KI-Modell für „Vocals entfernen“ (~39 MB) kann dort auch gelöscht werden; es wird bei Bedarf neu geladen.
+
 ## Im Browser am PC ausprobieren (optional)
 
-Nur nötig, wenn du am Computer testen willst. Der Link-Import funktioniert im Browser nicht, nur in der App.
+Nur nötig, wenn du am Computer testen willst. Link-Import, Teilen und das automatische Laden des KI-Modells gehen im Browser nicht, nur in der App.
 
 1. Installiere **Node.js** (Version 24 oder neuer) von https://nodejs.org (einfach „LTS“ herunterladen und durchklicken).
 2. Lade das Projekt herunter: Auf GitHub **Code → Download ZIP**, dann entpacken.
@@ -111,15 +179,6 @@ Nur nötig, wenn du am Computer testen willst. Der Link-Import funktioniert im B
 
 Mit `Strg + C` im Terminal stoppst du die App wieder.
 
-## Geplante Funktionen
-
-1. **Beat importieren**: Link oder Datei, Vocals entfernen (Phase 6), zuschneiden
-2. **Beat-Analyse**: BPM, Tonart, Taktart, Takte, Struktur (Intro/Part/Hook), bester Einstieg, Silben pro Takt
-3. **Text-Editor**: eine Zeile = ein Takt, Silbenzähler, Hook-Bausteine, Reimvorschläge
-4. **Aufnahme**: Vorzähler, Metronom, Teleprompter, mehrere Takes, Punch-in, Adlibs/Doubles
-5. **Mix & Master**: einfache Regler, Autotune, Presets, Master auf -14 LUFS
-6. **Extras**: Loop & Tempo zum Üben, Export (mp3/wav, Spuren, Musik-Ordner), Projekt-Sicherung als ZIP, Speicher aufräumen
-
 ## Für Entwickler
 
 - `src/storage/`: Speicher-Schicht. Browser nutzt IndexedDB, Android nutzt SQLite und App-Ordner.
@@ -127,5 +186,17 @@ Mit `Strg + C` im Terminal stoppst du die App wieder.
 - `src/analysis/`: Beat-Analyse in TypeScript (läuft im Web Worker). Prüfen mit synthetischen Test-Beats:
   `python3 scripts/gen_test_beats.py /tmp/beats && npx tsx scripts/eval-analysis.ts /tmp/beats`
 - `src/lyrics/`: Songtext im Takt-Raster (`layout.ts`) und Silbenzähler (`syllables.ts`). Prüfen: `npx tsx scripts/eval-syllables.ts`
-- `android/app/src/main/java/de/songstudio/app/LinkImportPlugin.java`: Link-Import mit yt-dlp auf dem Handy
+- `src/recording/`: Aufnahme, Takes, Latenz. Prüfen: `npx tsx scripts/eval-takes.ts`
+- `src/mix/` + `src/dsp/`: Mischpult (eigene Effekte als AudioWorklet), Autotune (YIN + PSOLA), Tempo (WSOLA), Lautheit (BS.1770). Prüfen: `npx tsx scripts/eval-mix.ts`
+- `src/export/`: MP3/WAV im Worker, ZIP-Sicherung (`backup.ts`)
+- `src/separate/`: Vocal-Trennung (Spleeter als ONNX, onnxruntime-web). Prüfen: `SEP_DIR=… npx tsx scripts/eval-separate.ts` (Anleitung im Skript)
+- `src/lyrics/rhymes.ts` + `public/reime/de.txt`: Reime. Prüfen: `npx tsx scripts/eval-rhymes.ts`
+- `android/app/src/main/java/de/songstudio/app/`: LinkImportPlugin (yt-dlp), ScreenPlugin (Bildschirm an), ExportPlugin (Musik-/Download-Ordner, Teilen), ModelPlugin (KI-Modell laden), SharePlugin (Teilen-Ziel)
 - `.github/workflows/android-apk.yml`: automatischer APK-Build
+
+## Lizenzen von Teilen, die mitgeliefert oder geladen werden
+
+- Vocal-Trennung: [Spleeter](https://github.com/deezer/spleeter) (Deezer, MIT), ONNX-Fassung aus [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT)
+- MP3: LAME (LGPL) über [wasm-media-encoders](https://github.com/arseneyr/wasm-media-encoders) (MIT)
+- Reim-Wortliste `public/reime/de.txt`: [FrequencyWords](https://github.com/hermitdave/FrequencyWords) von Hermit Dave (Daten aus OpenSubtitles), CC BY-SA 4.0 – siehe `public/reime/LIZENZ.txt`
+- Link-Import: [youtubedl-android](https://github.com/yausername/youtubedl-android) (yt-dlp, ffmpeg)

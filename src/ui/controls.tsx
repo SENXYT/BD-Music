@@ -83,3 +83,82 @@ export function PhaseTag({ phase }: { phase: number }) {
     <span className="rounded-[2px] border border-line2 px-1 font-mono text-[10px] text-mute">PHASE {phase}</span>
   )
 }
+
+/**
+ * Schieberegler (Fader) im Mischpult-Stil: Beschriftung links, Wert rechts.
+ * `center` zeichnet eine Mittelmarke (z.B. EQ 0 dB, Panorama Mitte); die Füllung geht dann von der Mitte aus.
+ * `onCommit` kommt beim Loslassen (zum Speichern).
+ */
+export function Fader(props: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  center?: number
+  display: string
+  disabled?: boolean
+  onChange: (v: number) => void
+  ariaLabel?: string
+}) {
+  const { label, value, min, max, step = 0.1, center, display, disabled, onChange } = props
+  const pos = (v: number) => ((Math.max(min, Math.min(max, v)) - min) / (max - min)) * 100
+  const p = pos(value)
+  const c = center === undefined ? 0 : pos(center)
+  const left = Math.min(p, c)
+  const width = Math.abs(p - c)
+  return (
+    <div className={`grid grid-cols-[92px_1fr_70px] items-center gap-2 ${disabled ? 'opacity-40' : ''}`}>
+      <span className="text-[13px] font-bold leading-tight tracking-[0.08em] text-dim">{label}</span>
+      <div className="relative h-11">
+        <div className="pointer-events-none absolute left-[9px] right-[9px] top-1/2 h-[4px] -translate-y-1/2 rounded-[1px] bg-line2">
+          <div className="absolute top-0 h-full bg-sig" style={{ left: `${left}%`, width: `${width}%` }} />
+          {center !== undefined && <div className="absolute top-[-5px] h-[14px] w-px bg-mute" style={{ left: `${c}%` }} />}
+        </div>
+        <input
+          type="range"
+          className="fader absolute inset-0 w-full"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          disabled={disabled}
+          aria-label={props.ariaLabel ?? label}
+          aria-valuetext={display}
+          onChange={(e) => onChange(Number(e.target.value))}
+          onDoubleClick={() => center !== undefined && onChange(center)}
+        />
+      </div>
+      <span className="text-right font-mono text-[13px] font-bold">{display}</span>
+    </div>
+  )
+}
+
+/** Umschalter mit mehreren Feldern (z.B. AUS | SANFT | HART) */
+export function Segmented<T extends string | number | null>(props: {
+  options: { id: T; label: string }[]
+  value: T
+  onChange: (v: T) => void
+  disabled?: boolean
+  ariaLabel: string
+}) {
+  return (
+    <div role="group" aria-label={props.ariaLabel} className={`grid overflow-hidden rounded-hw border border-line ${props.disabled ? 'opacity-40' : ''}`} style={{ gridTemplateColumns: `repeat(${props.options.length}, minmax(0, 1fr))` }}>
+      {props.options.map((o, i) => {
+        const on = o.id === props.value
+        return (
+          <button
+            key={String(o.id)}
+            type="button"
+            aria-pressed={on}
+            disabled={props.disabled}
+            onClick={() => props.onChange(o.id)}
+            className={`h-11 truncate px-1 text-[14px] font-bold tracking-[0.06em] ${i > 0 ? 'border-l border-line' : ''} ${on ? 'bg-sig text-ink' : 'text-dim'}`}
+          >
+            {o.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}

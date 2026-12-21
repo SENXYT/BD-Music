@@ -123,3 +123,9 @@ export const IconMic = (p: P) => (
     <path d="M9 4h6v10H9zM6 11v2a6 6 0 0 0 12 0v-2M12 19v2" />
   </Svg>
 )
+/** Reime: zwei Zeilen, deren Enden verbunden sind */
+export const IconRhyme = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 7h11M3 16h11M17 7h2v9h-2" />
+  </Svg>
+)

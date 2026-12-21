@@ -27,3 +27,6 @@ dist-ssr
 *.keystore
 *.jks
 SIGNING-KEY-*.txt
+
+# KI-Modelle (nur lokal zum Testen, werden in der App heruntergeladen)
+public/models

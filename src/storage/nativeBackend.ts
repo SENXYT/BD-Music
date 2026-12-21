@@ -166,6 +166,12 @@ export class NativeStorageBackend implements StorageBackend {
     return blob.type ? blob : new Blob([blob], { type: r.mime })
   }
 
+  /** Pfad relativ zum App-Datenordner (für native Plugins: Teilen, Musik-Ordner) */
+  async nativePath(id: string) {
+    const r = await this.row(id)
+    return r ? r.path : null
+  }
+
   async getFileMeta(id: string) {
     const r = await this.row(id)
     return r ? rowToFile(r) : null

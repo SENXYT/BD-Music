@@ -5,7 +5,9 @@ import { lineSyllables } from '../lyrics/syllables'
 import type { Studio } from '../state/useStudio'
 import type { BeatAnalysis, FlowId, Lyrics } from '../storage/types'
 import { HwKey, SectionLabel } from '../ui/controls'
-import { IconFollow, IconLoop, IconMetronome, IconPause, IconPlay } from '../ui/icons'
+import { IconFollow, IconLoop, IconMetronome, IconPause, IconPlay, IconRhyme } from '../ui/icons'
+import { lastWord } from '../lyrics/rhymes'
+import { RhymePanel } from './RhymePanel'
 
 /** Bewertung der Silben gegen das Ziel: zu wenig / passt / zu viel */
 type Fit = 'empty' | 'under' | 'ok' | 'over'
@@ -130,6 +132,10 @@ export function TextScreen({ studio }: { studio: Studio }) {
   /** Tastatur offen (eine Zeile hat den Fokus): Kopfleiste schmaler, damit mehr Text sichtbar ist */
   const [typing, setTyping] = useState(false)
   const loopPrev = useRef<{ loop: boolean } | null>(null)
+  /** Reime: Panel offen, Wort, zuletzt bearbeitete Zeile */
+  const [rhymeOn, setRhymeOn] = useState(false)
+  const [rhymeWord, setRhymeWord] = useState('')
+  const rhymeRow = useRef<number | null>(null)
 
   const t = player.currentTime
   const pos = analysis && (player.playing || t > (beat?.trimStart ?? 0)) ? positionAt(analysis, t) : null
@@ -309,6 +315,13 @@ export function TextScreen({ studio }: { studio: Studio }) {
     [flat.length],
   )
 
+  /** Wort für die Reime: letztes Wort der Zeile davor (sonst dieser Zeile) */
+  const rhymeWordFor = (idx: number) => {
+    let w = ''
+    for (let j = idx - 1; j >= 0 && !w; j--) w = lastWord(flat[j]?.text ?? '')
+    return w || lastWord(flat[idx]?.text ?? '')
+  }
+
   const setFlow = (flow: FlowId) => studio.updateLyrics((l) => ({ ...l, flow }))
 
   const copyAll = async () => {
@@ -361,7 +374,18 @@ export function TextScreen({ studio }: { studio: Studio }) {
   return (
     <div
       className="flex flex-col pb-8"
-      onFocus={(e) => setTyping(e.target.tagName === 'TEXTAREA')}
+      onFocus={(e) => {
+        setTyping(e.target.tagName === 'TEXTAREA')
+        const r = (e.target as HTMLElement).dataset?.row
+        if (r !== undefined) {
+          const idx = Number(r)
+          if (rhymeRow.current !== idx) {
+            rhymeRow.current = idx
+            const w = rhymeWordFor(idx)
+            if (w) setRhymeWord(w)
+          }
+        }
+      }}
       onBlur={() => setTyping(false)}
     >
       {/* Bedienleiste: bleibt oben stehen */}
@@ -398,6 +422,20 @@ export function TextScreen({ studio }: { studio: Studio }) {
             onClick={() => setFollow(!follow)}
             ariaLabel="Mitlaufen: aktuellen Takt beim Abspielen anzeigen"
           />
+          <HwKey
+            label="REIME"
+            icon={<IconRhyme />}
+            variant="toggle"
+            active={rhymeOn}
+            onClick={() => {
+              if (!rhymeOn && rhymeRow.current !== null) {
+                const w = rhymeWordFor(rhymeRow.current)
+                if (w) setRhymeWord(w)
+              }
+              setRhymeOn(!rhymeOn)
+            }}
+            ariaLabel="Reimvorschläge"
+          />
           <div className="flex min-w-0 flex-1 flex-col items-end justify-center self-stretch pb-[18px] font-mono">
             {pos && pos.bar > 0 ? (
               <>
@@ -414,6 +452,22 @@ export function TextScreen({ studio }: { studio: Studio }) {
             )}
           </div>
         </div>
+
+        {rhymeOn && (
+          <RhymePanel
+            word={rhymeWord}
+            onWord={setRhymeWord}
+            canInsert={rhymeRow.current !== null}
+            onPick={(w) => {
+              const idx = rhymeRow.current
+              const row = idx !== null ? flat[idx] : null
+              if (idx === null || !row) return
+              const base = row.text.replace(/\s+$/, '')
+              studio.updateLyrics((l) => setText(l, row.key, base ? `${base} ${w}` : w))
+              focusRow(idx)
+            }}
+          />
+        )}
 
         {/* Ziel: Silben pro Takt */}
         {rates && !typing && (

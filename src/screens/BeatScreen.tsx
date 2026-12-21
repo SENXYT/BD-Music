@@ -3,7 +3,8 @@ import { barSeconds, fmtNum, hasOverrides, isStale, positionAt, sectionAt } from
 import { formatTime } from '../audio/engine'
 import { linkImportAvailable, looksLikeUrl } from '../import/linkImport'
 import type { Studio } from '../state/useStudio'
-import { HwKey, Knob, PhaseTag, SectionLabel } from '../ui/controls'
+import { canDownloadModel, MODEL_DOWNLOAD_MB, modelInstalled, pickModelFiles } from '../separate/models'
+import { HwKey, SectionLabel, Segmented } from '../ui/controls'
 import { AnalysisPanel } from './AnalysisPanel'
 import { IconLoop, IconPause, IconPlay, IconToStart, IconTrimEnd, IconTrimStart, IconUpload } from '../ui/icons'
 import { Waveform } from '../ui/Waveform'
@@ -16,6 +17,174 @@ function LcdRow({ label, value }: { label: string; value: string }) {
       <span className="text-[10px] tracking-[0.12em] text-mute">{label}</span>
       <span className="text-right text-[15px] font-bold">{value}</span>
     </>
+  )
+}
+
+/** Übe-Tempo: 70–120 % in 5er-Schritten, Tonhöhe bleibt */
+function TempoControl({ studio, bpm }: { studio: Studio; bpm: number | null }) {
+  const { rate, busy } = studio.tempo
+  const disabled = !studio.audio || studio.recBusy
+  const step = (d: number) => void studio.setTempo(Math.max(0.7, Math.min(1.2, Math.round((rate + d) * 20) / 20)))
+  const hasTakes = (studio.project?.recording?.takes.some((x) => x.usedAt != null) ?? false) && rate !== 1
+  const key = 'h-11 w-12 rounded-hw border border-b-[3px] border-line2 bg-key text-[22px] font-bold leading-none disabled:opacity-40'
+  return (
+    <section aria-label="Tempo" className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[13px] font-bold tracking-[0.06em] text-dim">TEMPO ZUM ÜBEN</span>
+          <span className="font-mono text-[11px] text-mute">
+            {busy ? 'WIRD BERECHNET …' : bpm ? `${fmtNum(Math.round(bpm * rate * 10) / 10)} BPM` : 'TONHÖHE BLEIBT'}
+          </span>
+        </div>
+        <button type="button" aria-label="Langsamer" className={key} disabled={disabled || busy || rate <= 0.7} onClick={() => step(-0.05)}>
+          −
+        </button>
+        <button
+          type="button"
+          aria-label="Tempo auf 100 % zurücksetzen"
+          disabled={disabled || rate === 1}
+          onClick={() => void studio.setTempo(1)}
+          className={`h-11 w-[72px] rounded-hw border font-mono text-[17px] font-bold ${rate !== 1 ? 'border-sig text-sig' : 'border-line text-fg'}`}
+        >
+          {Math.round(rate * 100)}%
+        </button>
+        <button type="button" aria-label="Schneller" className={key} disabled={disabled || busy || rate >= 1.2} onClick={() => step(0.05)}>
+          +
+        </button>
+      </div>
+      {hasTakes && <span className="text-[13px] text-warn">Bei anderem Tempo sind die Takes stumm (nur zum Üben).</span>}
+    </section>
+  )
+}
+
+/** Vocals entfernen (Instrumental) mit Spleeter */
+function VocalRemoval({ studio }: { studio: Studio }) {
+  const [ask, setAsk] = useState<null | 'download' | 'files'>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const filesRef = useRef<HTMLInputElement>(null)
+  const st = studio.sepState
+  const running = !!st && st.stage !== 'error'
+  const inst = studio.project?.instrumental
+
+  const start = async () => {
+    setErr(null)
+    if (!(await modelInstalled())) {
+      setAsk(canDownloadModel() ? 'download' : 'files')
+      return
+    }
+    setAsk(null)
+    void studio.removeVocals()
+  }
+
+  if (running) {
+    const pct = st.percent
+    return (
+      <div role="status" className="flex flex-col gap-2 rounded-hw border border-line bg-panel p-3">
+        <div className="flex justify-between font-mono text-[11px]">
+          <span className="text-dim">{st.message}</span>
+          <span>{pct !== null ? `${Math.round(pct)}%` : ''}</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-[1px] bg-ink">
+          <div className={`h-full bg-sig ${pct === null ? 'w-1/3' : ''}`} style={pct !== null ? { width: `${Math.max(2, pct)}%` } : undefined} />
+        </div>
+        {st.stage === 'run' && <span className="text-[13px] text-mute">Dauert auf dem Handy etwa 1–3 Minuten. App bitte offen lassen.</span>}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {studio.hasInstrumental && inst ? (
+        <>
+          <div className="flex items-baseline justify-between">
+            <span className="text-[13px] font-bold tracking-[0.06em] text-dim">BEAT SPIELT</span>
+            <button type="button" onClick={() => void studio.deleteInstrumental()} className="h-8 px-2 font-mono text-[11px] text-mute">
+              INSTRUMENTAL LÖSCHEN
+            </button>
+          </div>
+          <Segmented
+            ariaLabel="Beat oder Instrumental"
+            options={[
+              { id: 'orig', label: 'ORIGINAL' },
+              { id: 'inst', label: 'OHNE GESANG' },
+            ]}
+            value={inst.on ? 'inst' : 'orig'}
+            onChange={(v) => studio.setInstrumentalOn(v === 'inst')}
+            disabled={studio.recBusy}
+          />
+        </>
+      ) : (
+        <button
+          type="button"
+          disabled={!studio.audio || studio.recBusy}
+          onClick={() => void start()}
+          className="h-11 rounded-hw border border-line2 bg-key text-[15px] font-bold tracking-[0.06em] disabled:opacity-40"
+        >
+          VOCALS ENTFERNEN (INSTRUMENTAL)
+        </button>
+      )}
+      {ask === 'download' && (
+        <div className="flex flex-col gap-2 rounded-hw border border-line bg-panel p-3">
+          <span className="text-[15px] leading-snug text-dim">
+            Dafür braucht die App einmalig ein KI-Modell (ca. {MODEL_DOWNLOAD_MB} MB, WLAN empfohlen). Danach geht es ohne Internet.
+            Die Trennung dauert etwa 1–3 Minuten pro Song. Reste der Stimme können bleiben.
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => void (setAsk(null), studio.removeVocals())} className="h-11 rounded-hw bg-sig text-[14px] font-extrabold tracking-[0.06em] text-ink">
+              LADEN & STARTEN
+            </button>
+            <button type="button" onClick={() => setAsk(null)} className="h-11 rounded-hw border border-line text-[14px] font-bold tracking-[0.06em] text-dim">
+              ABBRECHEN
+            </button>
+          </div>
+        </div>
+      )}
+      {ask === 'files' && (
+        <div className="flex flex-col gap-2 rounded-hw border border-line bg-panel p-3">
+          <span className="text-[15px] leading-snug text-dim">
+            Im Browser kann die App das Modell nicht selbst laden. In der Android-App geht es automatisch. Zum Testen hier: die zwei
+            Dateien vocals.fp16.onnx und accompaniment.fp16.onnx (sherpa-onnx, Spleeter 2 Stems) wählen.
+          </span>
+          <button type="button" onClick={() => filesRef.current?.click()} className="h-11 rounded-hw border border-line2 bg-key text-[14px] font-bold tracking-[0.06em]">
+            MODELL-DATEIEN WÄHLEN
+          </button>
+          <input
+            ref={filesRef}
+            type="file"
+            multiple
+            accept=".onnx"
+            className="hidden"
+            aria-label="Modell-Dateien"
+            onChange={async (e) => {
+              const files = e.target.files ? [...e.target.files] : []
+              e.target.value = ''
+              try {
+                await pickModelFiles(files)
+                setAsk(null)
+                void studio.removeVocals()
+              } catch (x) {
+                setErr((x as Error).message)
+              }
+            }}
+          />
+        </div>
+      )}
+      {(err || st?.stage === 'error') && (
+        <div role="alert" className="flex items-start justify-between gap-3 rounded-hw border border-warn/60 bg-[#1F1608] p-3">
+          <span className="text-[15px] leading-snug text-warn">{err ?? st?.message}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setErr(null)
+              studio.clearSepState()
+            }}
+            className="h-8 shrink-0 px-2 font-mono text-[11px] text-dim"
+          >
+            OK
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -190,10 +359,9 @@ export function BeatScreen({ studio }: { studio: Studio }) {
           disabled={!audio}
           onClick={() => player.setLoop(!player.loop)}
         />
-        <div className="flex flex-1 justify-center">
-          <Knob value={0.5} label="TEMPO" display="100%" disabled hint="Tempo ändern kommt in Phase 6" />
-        </div>
       </section>
+
+      {audio && <TempoControl studio={studio} bpm={fresh?.bpm ?? null} />}
 
       {/* Zuschnitt-Tasten */}
       {beat && (
@@ -274,14 +442,7 @@ export function BeatScreen({ studio }: { studio: Studio }) {
 
         {importState && <ImportStatus state={importState} onClose={studio.clearImportState} />}
 
-        <button
-          type="button"
-          disabled
-          className="flex h-10 items-center justify-between rounded-hw border border-dashed border-line2 px-3 text-[15px] font-semibold tracking-[0.06em] text-dim disabled:opacity-60"
-        >
-          VOCALS ENTFERNEN (INSTRUMENTAL)
-          <PhaseTag phase={6} />
-        </button>
+        {beat && <VocalRemoval studio={studio} />}
         {beat?.source === 'link' && beat.sourceUrl && (
           <span className="truncate font-mono text-[10px] text-mute">QUELLE: {beat.sourceUrl}</span>
         )}
