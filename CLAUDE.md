@@ -57,8 +57,8 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`, Modus-Schalter oben (BEAT/TEXT/REC/MIX/EXP).
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
 - Phase 1 fertig. Phasen 2–7 gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Fehler beheben).
-- Phasen 5–7 auf Branch `claude/hopeful-hypatia-2nunfh` (baut auf Phase 4 auf). Nutzer wollte „alle restlichen Phasen auf einmal“ (21.12.2026) → Design-Entscheidungen ohne Rückfrage getroffen, siehe „Entscheidungen Phase 5–7“; auf Wunsch ändern.
-- Phase 3 lag auf Branch `claude/affectionate-gates-ltz7bo`; Phase 4 baut darauf auf (Branch `claude/affectionate-mayer-csf5hg`).
+- Alle Phasen 1–7 sind in `main` (21.12.2026 übernommen, alte `claude/*`-Branches sind vollständig enthalten und können gelöscht werden). Nutzer wollte „alle restlichen Phasen auf einmal“ (21.12.2026) → Design-Entscheidungen ohne Rückfrage getroffen, siehe „Entscheidungen Phase 5–7“; auf Wunsch ändern.
+- Branches löschen geht aus der Claude-Sitzung nicht (Proxy sperrt Löschen) → Nutzer löscht sie auf GitHub (Branches-Seite, Papierkorb-Symbol).
 - Nutzer-Entscheidungen Phase 3 (20.12.2026): **Zeilen-Raster** (jede Zeile = ein Takt, Nummer links, Silben rechts) und **Hook als Baustein** (einmal schreiben, in allen Hooks wiederholt, pro Hook auf eigenen Text umschaltbar).
 - Nutzer-Entscheidungen Phase 4 (20.12.2026): Teleprompter **„Große Zeile“** (aktueller Takt groß, davor klein, danach mittel/klein, Schlag-Kästchen), **abschnittweise** aufnehmen mit Takes + Punch-in, **3 Spuren** Haupt/Double/Adlib.
 
