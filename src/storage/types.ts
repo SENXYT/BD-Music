@@ -140,6 +140,9 @@ export interface Take {
   peak: number
   /** Bei der Aufnahme abgezogene Latenz in Sekunden (nur zur Info) */
   latency: number
+  /** Einblenden / Ausblenden am Anfang/Ende des hörbaren Bereichs (Sekunden, fehlt = keine) */
+  fadeIn?: number
+  fadeOut?: number
 }
 
 export interface Recording {

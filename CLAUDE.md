@@ -53,12 +53,15 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | 6 | Vocal-Trennung, Export (Song/Spuren, Musik-Ordner), ZIP-Projekt-Export/-Import, Speicherverwaltung, Reime, Loop/Tempo | **gebaut, wartet auf Nutzer-Test** |
 | 7 | Share-Target, Feinschliff, Installationsanleitung APK | **gebaut, wartet auf Nutzer-Test** |
 | 8 | Umbau „Studio“ (Spuren-Ansicht wie BandLab/GarageBand), Abschnitte selbst einteilen, Stumm/Solo, Beat auf anderem Handy | **gebaut, wartet auf Nutzer-Test** |
+| 9 | Bluetooth-Aufnahme (nativ, Musik-Modus) + Mitklatschen, Rückgängig/Wiederholen, Take teilen, Blenden, Klick-Lautstärke | **gebaut, wartet auf Nutzer-Test** |
 
 ## Aktueller Stand
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`. Seit Umbau 21.12.2026: Reiter STUDIO/TEXT/MIX/BEAT/EXPORT + feste Transport-Leiste unten.
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
 - Phase 1 fertig. Phasen 2–7 gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Fehler beheben).
-- 21.12.2026: Umbau „Studio“ (siehe eigener Abschnitt unten) gebaut, liegt auf Branch `claude/pensive-pasteur-qtdg8m` (APK wird daraus gebaut). In `main` übernehmen, sobald der Nutzer zustimmt.
+- 21.12.2026: Umbau „Studio“ (siehe eigener Abschnitt unten) gebaut, vom Nutzer freigegeben und in `main`.
+- 21.12.2026: Nutzer nutzt **Bluetooth**, „der Beat klingt sehr komisch“ (= Telefon-Modus/SCO). Nutzer wollte alle wichtigen Funktionen direkt
+  → Phase 9 (siehe „Phase 9“ unten) gebaut und in `main` übernommen (Nutzer: „übernimm es alles in main“).
 - Alle Phasen 1–7 sind in `main` (21.12.2026 übernommen, alte `claude/*`-Branches sind vollständig enthalten und können gelöscht werden). Nutzer wollte „alle restlichen Phasen auf einmal“ (21.12.2026) → Design-Entscheidungen ohne Rückfrage getroffen, siehe „Entscheidungen Phase 5–7“; auf Wunsch ändern.
 - Branches löschen geht aus der Claude-Sitzung nicht (Proxy sperrt Löschen) → Nutzer löscht sie auf GitHub (Branches-Seite, Papierkorb-Symbol).
 - Nutzer-Entscheidungen Phase 3 (20.12.2026): **Zeilen-Raster** (jede Zeile = ein Takt, Nummer links, Silben rechts) und **Hook als Baustein** (einmal schreiben, in allen Hooks wiederholt, pro Hook auf eigenen Text umschaltbar).
@@ -111,6 +114,29 @@ auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mis
   + Spuren-ZIP, Spur löschen, Neuladen – keine Konsolenfehler.
 - Offen/Idee: Bluetooth bleibt evtl. im Telefon-Modus solange das Mikro offen ist (WebView setzt MODE_IN_COMMUNICATION) → falls nötig
   nativ `AudioManager.setMode(MODE_NORMAL)` + Latenz per Mitklatschen messen. Nutzer fragen: Bluetooth oder Kabel, was genau passiert?
+
+## Phase 9: Bluetooth, Rückgängig, Schneiden (21.12.2026)
+- Ursache Bluetooth: Chromium/WebView setzt bei getUserMedia `MODE_IN_COMMUNICATION` → BT wechselt auf SCO/HFP (8–16 kHz mono), Beat klingt
+  „komisch“. Lösung: in der App eigenes Plugin `RecorderPlugin.java` (AudioRecord, Quelle VOICE_RECOGNITION, sonst MIC; bei BT-Ausgang
+  bevorzugt eingebautes Mikro; setzt Modus auf NORMAL, beendet SCO). WebView-Mikro wird in der App nicht mehr geöffnet (`Mic.native`).
+- Zeit: Plugin liefert `firstMs` (System.nanoTime des 1. Samples per `AudioRecord.getTimestamp`, sonst Schätzung). `src/native/recorder.ts`:
+  Uhr-Abgleich nanoTime↔performance.now() (schnellste von 8 Brücken-Antworten) und `getOutputTimestamp` → AudioContext-Zeit „was gerade
+  zu hören war“. Rest-Latenz getrennt gespeichert (`recLatencyApp`, Standard 0, darf negativ sein), Browser weiter `recLatency`.
+- `Captured.startTime` (AudioContext-Zeit des 1. Samples) ersetzt `firstFrame` (gilt für beide Wege).
+- Mitklatschen (`measureByClapping`, `findOnsets` in `latency.ts`): 4 Einzähl-Klicks + 12 Klicks (90 BPM), Median der Abstände
+  Klick→Klatscher (ab 2. Klatscher, ±40 ms um den Median, mind. 6). Für Bluetooth (Handy-Mikro hört die Klicks im Kopfhörer nicht).
+- Rückgängig/Wiederholen (`useStudio`: `checkpoint(label)`, `undo`, `redo`, max. 40): Schnappschuss von recording/analysis/mix vor Take
+  löschen/wählen/verschieben/teilen/Blende, Aufnahme, Spur anlegen/umbenennen/löschen, Abschnitte, Korrekturen, Mix-Vorlage. Nicht für
+  Fader, Stumm/Solo, Text. Verlauf gilt pro Projekt+Beat; Take-Dateien werden erst beim Verwerfen des Verlaufs gelöscht
+  (`purgeHistoryFiles`), App zu → Reste als „verwaiste Dateien“ in der Speicherverwaltung. Tasten oben im Kopf, Meldung über der Fußleiste.
+- Take teilen (`splitTake`): zwei Takes mit derselben Datei (Peaks aufgeteilt). Darum `cleanup.ts`: Datei nur löschen, wenn kein anderer
+  Take sie nutzt. Blenden: `Take.fadeIn/fadeOut` (s), `scheduleClipGain` in engine.ts (Wiedergabe + Export gleich), Schräge im Clip.
+- Klick-Lautstärke: `BeatPlayer.clickVolume`, Einstellung `clickVolume` (LEISE 0,35 / MITTEL 1 / LAUT 1,8) in der EINRICHTUNG.
+- Prüfstand `eval-studio.ts` 36/36 (+ Blenden-Verlauf, Teilen, Klatscher-Einsätze). Browser-Test ok (Teilen, Löschen, Rückgängig ×2,
+  Wiederholen, Blenden + Neuladen, Klick-Lautstärke, Mitklatschen-Ablauf). **Nicht testbar hier:** RecorderPlugin auf echtem Gerät
+  (nur von CI kompiliert), ob `getOutputTimestamp` in der WebView die BT-Verzögerung schon enthält (dann misst Mitklatschen ~0 ms).
+- Falls das Plugin auf einem Gerät nicht geht: Fallback wäre WebView-Mikro (`Mic` ohne `nat`); dafür müsste man `nativeRecorderAvailable`
+  per Einstellung abschaltbar machen (noch nicht gebaut).
 
 ## Entscheidungen Phase 5–7 (ohne Rückfrage, änderbar)
 - MIX: 4 Vorlagen CLEAN/TRAP/OLDSCHOOL/MELODIC; jede Regler-Änderung → „· GEÄNDERT“ (preset 'custom', `basePreset` bleibt). Kanäle Beat/Haupt/Double/Adlib mit Fader −24…+6 dB; Effekte pro Spur als Fader (keine Drehregler: auf dem Handy besser bedienbar). Autotune AUS/SANFT/HART nach Tonart der Analyse (sonst chromatisch).
@@ -202,6 +228,7 @@ auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mis
 - `scripts/eval-syllables.ts` Prüfstand Silbenzähler
 - `src/recording/` Aufnahme (`mic.ts` Mikro + Worklet, `latency.ts` Messung, `takes.ts` Takes/Spuren/Stumm/Solo/Auftakt, `clap.ts` Klatscher, `useRecorder.ts` Aufnahme-Ablauf, `wav.ts`), `src/screens/StudioScreen.tsx` + `studio/Arrange.tsx` + `studio/Panels.tsx` + `Teleprompter.tsx` Studio, `Transport.tsx` Fußleiste, `src/native/screen.ts` Bildschirm an
 - `src/analysis/sections.ts` + `src/screens/SectionEditor.tsx` Abschnitte selbst einteilen; `scripts/eval-studio.ts`
+- `src/native/recorder.ts` + `RecorderPlugin.java` Aufnahme in der App (Musik-Modus, Bluetooth)
 - `scripts/eval-takes.ts` Prüfstand Takes
 - `src/mix/` Mischpult (graph, worklet, presets, render), `src/dsp/` Autotune/Tempo/Lautheit (+ worker/client), `src/screens/MixScreen.tsx`, `scripts/eval-mix.ts`
 - `src/export/` (encode/worker/wav/backup), `src/screens/ExportScreen.tsx`, `src/native/files.ts` (Musik-Ordner/Teilen), `src/native/share.ts` (Teilen-Ziel)
@@ -210,7 +237,7 @@ auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mis
 - `src/lyrics/rhymes.ts` + `rhymeLoader.ts`, `src/screens/RhymePanel.tsx`, `public/reime/`, `scripts/eval-rhymes.ts`
 - `scripts/gen_test_beats.py` + `scripts/eval-analysis.ts` Prüfstand (DEBUG=1 für Zwischenwerte, CUT=s für Anschnitt)
 - `src/screens/` Beat, Projekte, Einstellungen; `src/ui/` Bedienelemente, Wellenform, Icons
-- `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin + ScreenPlugin + ExportPlugin + ModelPlugin + SharePlugin
+- `android/app/src/main/java/de/songstudio/app/` MainActivity + LinkImportPlugin + ScreenPlugin + ExportPlugin + ModelPlugin + SharePlugin + RecorderPlugin
 - Signatur: Schlüssel NIE ins Repo (Repo ist öffentlich). CI holt ihn aus Secrets `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`; ohne Secrets signiert Gradle mit zufälligem Debug-Schlüssel (dann kein Update über alte APK möglich). Lokal: `android/app/songstudio.keystore` + Env `SONGSTUDIO_KS_PASS` (beides gitignored/nicht im Repo).
 
 ## Entscheidungen
@@ -241,6 +268,8 @@ auf anderem Handy; Spuren stumm/leise wie in anderen Apps. Visueller Stil „Mis
 - Repo ist öffentlich – soll es privat werden? (empfohlen für private App)
 - Bitte APK auf dem Handy testen: Datei-Import, YouTube-Link, Neustart der App (bleibt das Projekt?)
 - Phase 3 testen: Schreiben mit Handy-Tastatur (springt Enter in die nächste Zeile?), stimmen die Silben ungefähr, Hook-Baustein verständlich?
+- Phase 9 testen: Bluetooth-Kopfhörer – klingt der Beat beim Aufnehmen jetzt normal? MITKLATSCHEN: welcher Wert? Liegen Takes danach auf dem Beat?
+  Rückgängig nach Take löschen, Take teilen, Blenden, Klick-Lautstärke.
 - Umbau Studio testen: Gefällt der neue Aufbau? Spur hinzufügen, M/S, Take ziehen, Abschnitte selbst einteilen, Beat auf anderem Handy + Klatscher. Kopfhörer: Bluetooth oder Kabel? Was genau passiert (kein Ton, schlechter Ton, Takes verschoben)?
 - Phase 4 testen: Mikro-Erlaubnis, LATENZ MESSEN (welcher Wert?), mit Kabel-Kopfhörern aufnehmen – liegt der Take auf dem Beat? Teleprompter gut lesbar? Bleibt der Bildschirm an?
 - Phase 5 testen: Klingen die Vorlagen gut? Autotune zu stark/schwach? Ist der Export laut genug (−14 oder −10 LUFS)?

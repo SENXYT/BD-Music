@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { barSeconds, barStart, fmtNum, positionAt } from '../../analysis/flow'
-import { audioContext, formatTime } from '../../audio/engine'
+import { formatTime } from '../../audio/engine'
 import { laneMix } from '../../mix/presets'
 import { clapShift, findClap } from '../../recording/clap'
 import type { Mic } from '../../recording/mic'
@@ -134,6 +134,14 @@ export function BarStepper(props: { label: string; value: number; min: number; m
 
 // ---------------------------------------------------------------- Take
 
+const FADES = [
+  { s: 0, label: 'AUS' },
+  { s: 0.05, label: 'KURZ' },
+  { s: 0.3, label: 'MITTEL' },
+  { s: 1, label: 'LANG' },
+]
+const nearestFade = (v: number) => FADES.reduce((a, f) => (Math.abs(f.s - v) < Math.abs(a.s - v) ? f : a)).s
+
 export function ClipPanel(props: {
   studio: Studio
   rec: Recorder
@@ -148,11 +156,13 @@ export function ClipPanel(props: {
   const name = `${track?.name ?? 'SPUR'} · TAKE ${take.no}`
   const recording = studio.project?.recording
   const [syncMsg, setSyncMsg] = useState<{ text: string; warn?: boolean } | null>(null)
-  const [confirm, setConfirm] = useState(false)
   useEffect(() => {
     setSyncMsg(null)
-    setConfirm(false)
   }, [take.id])
+  const tNow = studio.player.currentTime
+  const canSplit = tNow > take.in + 0.05 && tNow < take.out - 0.05
+  const splitPos = analysis && canSplit ? positionAt(analysis, tNow) : null
+  const splitLabel = splitPos ? `T ${splitPos.bar}.${splitPos.beat}` : formatTime(tNow, false)
   const busy = rec.busy
   const used = take.usedAt !== null
   const heard = recording ? (audibleSeconds(recording).get(take.id) ?? 0) : 0
@@ -223,16 +233,54 @@ export function ClipPanel(props: {
           type="button"
           disabled={busy}
           onClick={() => {
-            if (!confirm) return setConfirm(true)
             if (preview === take.id) studio.player.pause()
             props.onSelect(null)
             void studio.deleteTake(take.id)
-            rec.setNotice({ text: `${name} gelöscht.` })
+            rec.setNotice({ text: `${name} gelöscht. Aus Versehen? Oben RÜCKGÄNGIG (Pfeil nach links).` })
           }}
-          className={`${btn} ${confirm ? 'border-warn text-warn' : 'text-warn'}`}
+          className={`${btn} text-warn`}
         >
-          {confirm ? 'WIRKLICH?' : 'LÖSCHEN'}
+          LÖSCHEN
         </button>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="font-mono text-[10px] tracking-[0.1em] text-mute">SCHNEIDEN</span>
+        <button
+          type="button"
+          disabled={busy || !canSplit}
+          onClick={() => {
+            const at = studio.player.currentTime
+            studio.player.pause()
+            const right = studio.splitTake(take.id, at)
+            setSyncMsg(
+              right
+                ? { text: 'Geteilt. Beide Teile sind eigene Takes: antippen, um einen zu löschen, zu verschieben oder auszublenden.' }
+                : { text: 'Abspielposition liegt nicht im Take.', warn: true },
+            )
+          }}
+          className={btn}
+        >
+          {canSplit ? `HIER TEILEN (${splitLabel})` : 'TEILEN: ABSPIELPOSITION IN DEN TAKE SETZEN'}
+        </button>
+        <div className="grid grid-cols-[92px_1fr] items-center gap-2">
+          <span className="text-[13px] font-bold tracking-[0.06em] text-dim">EINBLENDEN</span>
+          <Segmented
+            ariaLabel="Einblenden"
+            options={FADES.map((f) => ({ id: String(f.s), label: f.label }))}
+            value={String(nearestFade(take.fadeIn ?? 0))}
+            onChange={(v) => studio.setTakeFade(take.id, { fadeIn: Number(v) })}
+            disabled={busy}
+          />
+          <span className="text-[13px] font-bold tracking-[0.06em] text-dim">AUSBLENDEN</span>
+          <Segmented
+            ariaLabel="Ausblenden"
+            options={FADES.map((f) => ({ id: String(f.s), label: f.label }))}
+            value={String(nearestFade(take.fadeOut ?? 0))}
+            onChange={(v) => studio.setTakeFade(take.id, { fadeOut: Number(v) })}
+            disabled={busy}
+          />
+        </div>
       </div>
 
       <div className="flex flex-col gap-1">
@@ -495,6 +543,12 @@ export function AddTrackPanel({ onAdd, onCancel }: { onAdd: (r: VocalRole) => vo
 
 // ---------------------------------------------------------------- Nichts gewählt
 
+const CLICK_LEVELS = [
+  { v: 0.35, label: 'LEISE' },
+  { v: 1, label: 'MITTEL' },
+  { v: 1.8, label: 'LAUT' },
+]
+
 export function HomePanel({ studio, rec, analysis }: { studio: Studio; rec: Recorder; analysis: BeatAnalysis | null }) {
   const [setupOpen, setSetupOpen] = useState(false)
   const [setupMsg, setSetupMsg] = useState<{ text: string; warn?: boolean } | null>(null)
@@ -559,31 +613,75 @@ export function HomePanel({ studio, rec, analysis }: { studio: Studio; rec: Reco
         {setupOpen && (
           <div className="flex flex-col gap-2">
             <p className="m-0 text-[15px] leading-snug text-dim">
-              <span className="text-fg">Kopfhörer tragen</span>, sonst nimmt das Mikro den Beat mit auf. Am besten mit Kabel –
-              Bluetooth-Kopfhörer verzögern stark. Gehen die Kopfhörer hier nicht: Beat stumm schalten (M) und auf einem anderen Handy
-              hören.
+              <span className="text-fg">Kopfhörer tragen</span>, sonst nimmt das Mikro den Beat mit auf.{' '}
+              {rec.mic.native
+                ? 'Bluetooth geht auch: Die App nimmt im Musik-Modus mit dem Handy-Mikro auf, der Beat bleibt in voller Qualität.'
+                : 'Am besten mit Kabel.'}
             </p>
             <p className="m-0 text-[15px] leading-snug text-dim">
-              <span className="text-fg">Latenz</span> = Verzögerung von Lautsprecher und Mikro. Sie wird von jeder Aufnahme abgezogen. Zum
-              Messen Kopfhörer abziehen, Lautstärke mittel bis laut, leise sein: Die App spielt 8 Klicks und hört sie mit dem Mikro.
+              <span className="text-fg">Latenz</span> = Verzögerung zwischen dem, was du hörst, und dem Mikro. Sie wird von jeder Aufnahme
+              abgezogen, damit der Take auf dem Beat liegt.
             </p>
-            <div className="grid grid-cols-[1fr_56px_56px] gap-2">
+            <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[14px] leading-snug text-dim">
+              <li>
+                <span className="text-fg">Bluetooth:</span> MITKLATSCHEN. Kopfhörer auf, 4 tiefe Klicks zählen ein, dann bei jedem hohen
+                Klick einmal klatschen (12-mal), genau im Takt, den du hörst.
+              </li>
+              <li>
+                <span className="text-fg">Ohne Kopfhörer / Kabel:</span> AUTOMATISCH. Kopfhörer abziehen, Lautstärke mittel bis laut,
+                leise sein – die App spielt 8 Klicks und hört sie selbst.
+              </li>
+            </ul>
+            {rec.mic.bluetooth && rec.latency?.source !== 'measured' && (
+              <p className="m-0 text-[14px] leading-snug text-warn">Bluetooth erkannt: bitte einmal MITKLATSCHEN, sonst liegen Takes zu spät.</p>
+            )}
+            {rec.clapBeat !== null && (
+              <div role="status" className="flex flex-col items-center gap-1 rounded-hw border border-line2 bg-panel py-3">
+                <span className="font-mono text-[11px] tracking-[0.12em] text-mute">
+                  {rec.clapBeat < rec.clapCountIn ? 'EINZÄHLEN – NOCH NICHT KLATSCHEN' : 'JETZT MITKLATSCHEN'}
+                </span>
+                <span className={`font-mono text-[40px] font-bold leading-none ${rec.clapBeat < rec.clapCountIn ? 'text-dim' : 'text-sig'}`}>
+                  {rec.clapBeat < 0
+                    ? '…'
+                    : rec.clapBeat < rec.clapCountIn
+                      ? rec.clapBeat + 1
+                      : Math.min(rec.clapBeat - rec.clapCountIn + 1, rec.clapTotal - rec.clapCountIn)}
+                </span>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={rec.busy || rec.measuring}
+                onClick={async () => {
+                  setSetupMsg({ text: 'Kopfhörer auf – gleich geht es los.' })
+                  setSetupMsg(await rec.measure('clap'))
+                }}
+                className={btn}
+              >
+                {rec.measuring && rec.clapBeat !== null ? 'KLATSCHEN …' : 'MITKLATSCHEN'}
+              </button>
               <button
                 type="button"
                 disabled={rec.busy || rec.measuring}
                 onClick={async () => {
                   setSetupMsg({ text: 'Messe … bitte leise sein.' })
-                  setSetupMsg(await rec.measure())
+                  setSetupMsg(await rec.measure('auto'))
                 }}
                 className={btn}
               >
-                {rec.measuring ? 'MESSE …' : 'LATENZ MESSEN'}
+                {rec.measuring && rec.clapBeat === null ? 'MESSE …' : 'AUTOMATISCH'}
               </button>
+            </div>
+            <div className="grid grid-cols-[1fr_56px_56px] items-center gap-2">
+              <span className="font-mono text-[13px] text-dim">
+                LATENZ <span className="text-[17px] font-bold text-fg">{Math.round(lat * 1000)} MS</span>
+              </span>
               <button
                 type="button"
                 disabled={rec.busy || rec.measuring}
                 aria-label="Latenz 5 Millisekunden kleiner"
-                onClick={() => rec.saveLatency({ ms: Math.max(0, Math.round(lat * 1000) - 5), source: 'manual' })}
+                onClick={() => rec.saveLatency({ ms: Math.max(rec.mic.native ? -100 : 0, Math.round(lat * 1000) - 5), source: 'manual' })}
                 className={`${btn} font-mono text-[15px]`}
               >
                 −5
@@ -602,9 +700,18 @@ export function HomePanel({ studio, rec, analysis }: { studio: Studio; rec: Reco
             <p className="m-0 text-[13px] leading-snug text-mute">
               Klingen neue Takes zu spät: Latenz größer (+). Zu früh: kleiner (−). Gilt für neue Takes.
             </p>
+            <div className="flex flex-col gap-1">
+              <span className="font-mono text-[11px] tracking-[0.1em] text-mute">KLICK + VORZÄHLER</span>
+              <Segmented
+                ariaLabel="Lautstärke von Klick und Vorzähler"
+                options={CLICK_LEVELS.map((c) => ({ id: String(c.v), label: c.label }))}
+                value={String(CLICK_LEVELS.reduce((a, c) => (Math.abs(c.v - rec.clickVolume) < Math.abs(a.v - rec.clickVolume) ? c : a)).v)}
+                onChange={(id) => rec.setClickVolume(Number(id))}
+              />
+            </div>
             {analysis && beat && (
               <p className="m-0 font-mono text-[11px] text-mute">
-                {fmtNum(analysis.bpm)} BPM · {fmtNum(barSeconds(analysis), 2)} S/TAKT · AUFNAHME {Math.round(audioContext().sampleRate / 1000)} KHZ MONO WAV
+                {fmtNum(analysis.bpm)} BPM · {fmtNum(barSeconds(analysis), 2)} S/TAKT · AUFNAHME {rec.mic.native ? 'APP (MUSIK-MODUS)' : 'BROWSER'} · MONO WAV
               </p>
             )}
           </div>

@@ -43,6 +43,25 @@ import {
 } from '../storage'
 
 export const DEFAULT_NAME = 'Neues Projekt'
+const HISTORY_MAX = 40
+
+interface Snapshot {
+  label: string
+  recording?: Recording
+  analysis?: BeatAnalysis
+  mix?: MixSettings
+}
+
+interface History {
+  /** Projekt-ID|Beat-Datei, für die der Verlauf gilt */
+  key: string
+  past: Snapshot[]
+  future: Snapshot[]
+  /** letzter bekannter Stand der Aufnahme (zum Aufräumen beim Wechsel) */
+  last?: Recording
+  /** Take-Dateien aus verworfenen Einträgen (evtl. löschen) */
+  dropped: Set<string>
+}
 const LAST_PROJECT = 'lastProjectId'
 
 export interface ImportState {
@@ -260,6 +279,98 @@ export function useStudio() {
     },
     [save],
   )
+
+  // ---- Rückgängig / Wiederholen
+  // Vor wichtigen Änderungen (Take löschen/verschieben/teilen, Spur löschen, Abschnitte …) wird der
+  // Stand von Aufnahme, Analyse und Mix gemerkt. Gilt nur für das offene Projekt und den aktuellen Beat.
+  // Gelöschte Take-Dateien werden erst endgültig gelöscht, wenn der Verlauf verworfen wird.
+  const hist = useRef<History>({ key: '', past: [], future: [], last: undefined, dropped: new Set() })
+  const [, bumpHist] = useReducer((x: number) => x + 1, 0)
+
+  /** Dateien löschen, die nur noch im verworfenen Verlauf vorkamen */
+  const purgeHistoryFiles = useCallback(async (old: History, keepAlso?: Recording) => {
+    const s = storageRef.current
+    if (!s) return
+    const cand = new Set(old.dropped)
+    for (const snap of [...old.past, ...old.future]) for (const t of snap.recording?.takes ?? []) cand.add(t.fileId)
+    const keep = new Set<string>()
+    for (const t of old.last?.takes ?? []) keep.add(t.fileId)
+    for (const t of keepAlso?.takes ?? []) keep.add(t.fileId)
+    for (const f of cand) {
+      if (keep.has(f)) continue
+      takeBuffers.current.delete(f)
+      await s.deleteFile(f).catch(() => {})
+    }
+  }, [])
+
+  const histKey = project ? `${project.id}|${project.beat?.fileId ?? ''}` : ''
+  useEffect(() => {
+    const h = hist.current
+    const cur = projectRef.current
+    if (h.key === histKey) {
+      h.last = cur?.recording
+      return
+    }
+    const sameProject = !!cur && h.key.startsWith(`${cur.id}|`)
+    hist.current = { key: histKey, past: [], future: [], last: cur?.recording, dropped: new Set() }
+    bumpHist()
+    if (h.past.length || h.future.length || h.dropped.size) void purgeHistoryFiles(h, sameProject ? cur?.recording : undefined)
+  }, [histKey, project, purgeHistoryFiles])
+
+  const snapOf = (p: Project, label: string): Snapshot => ({ label, recording: p.recording, analysis: p.analysis, mix: p.mix })
+
+  /** Stand merken, bevor etwas Wichtiges geändert wird */
+  const checkpoint = useCallback((label: string) => {
+    const p = projectRef.current
+    if (!p) return
+    const h = hist.current
+    h.past.push(snapOf(p, label))
+    if (h.past.length > HISTORY_MAX) {
+      const gone = h.past.shift()
+      for (const t of gone?.recording?.takes ?? []) h.dropped.add(t.fileId)
+    }
+    for (const f of h.future) for (const t of f.recording?.takes ?? []) h.dropped.add(t.fileId)
+    h.future = []
+    bumpHist()
+  }, [])
+
+  const applySnapshot = useCallback(
+    (snap: Snapshot) =>
+      updateProject((x) => ({
+        ...x,
+        recording: snap.recording,
+        // Analyse nur, wenn sie zum selben Beat gehört
+        analysis: snap.analysis && snap.analysis.fileId === x.beat?.fileId ? snap.analysis : x.analysis,
+        mix: snap.mix,
+      })),
+    [updateProject],
+  )
+
+  /** Letzte Änderung zurücknehmen; liefert, was zurückgenommen wurde */
+  const undo = useCallback((): string | null => {
+    const p = projectRef.current
+    const h = hist.current
+    if (!p || !h.past.length) return null
+    const snap = h.past.pop()!
+    h.future.push(snapOf(p, snap.label))
+    applySnapshot(snap)
+    bumpHist()
+    return snap.label
+  }, [applySnapshot])
+
+  const redo = useCallback((): string | null => {
+    const p = projectRef.current
+    const h = hist.current
+    if (!p || !h.future.length) return null
+    const snap = h.future.pop()!
+    h.past.push(snapOf(p, snap.label))
+    applySnapshot(snap)
+    bumpHist()
+    return snap.label
+  }, [applySnapshot])
+
+  const canUndo = hist.current.key === histKey && hist.current.past.length > 0 ? hist.current.past[hist.current.past.length - 1].label : null
+  const canRedo = hist.current.key === histKey && hist.current.future.length > 0 ? hist.current.future[hist.current.future.length - 1].label : null
 
   const createProject = useCallback(
     async (name?: string) => {
@@ -642,6 +753,9 @@ export function useStudio() {
     if (!cur) return
     const p = await s.getProject(cur.id)
     if (p) {
+      // Aufräumen kann Take-Dateien gelöscht haben: alter Verlauf passt nicht mehr
+      hist.current = { ...hist.current, past: [], future: [], dropped: new Set() }
+      bumpHist()
       projectRef.current = p
       setProject(p)
     }
@@ -698,25 +812,29 @@ export function useStudio() {
     (fn: (o: AnalysisOverrides, bpb: 3 | 4) => AnalysisOverrides) => {
       const a = projectRef.current?.analysis
       if (!a) return
+      checkpoint('Korrektur')
       void analyze(fn(a.overrides ?? {}, a.beatsPerBar), true)
     },
-    [analyze],
+    [analyze, checkpoint],
   )
 
   /** Abschnitte selbst einteilen (null = zurück zur automatischen Erkennung) */
   const setAnalysis = useCallback(
-    (fn: (a: BeatAnalysis) => BeatAnalysis) =>
-      updateProject((p) => (p.analysis ? { ...p, analysis: fn(p.analysis) } : p)),
-    [updateProject],
+    (fn: (a: BeatAnalysis) => BeatAnalysis) => {
+      checkpoint('Abschnitte geändert')
+      updateProject((p) => (p.analysis ? { ...p, analysis: fn(p.analysis) } : p))
+    },
+    [updateProject, checkpoint],
   )
 
   const resetSections = useCallback(() => {
     const a = projectRef.current?.analysis
     if (!a) return
+    checkpoint('Abschnitte automatisch')
     // Einteilung vergessen und automatisch neu auswerten (schnell, Merkmale sind im Zwischenspeicher)
     updateProject((p) => (p.analysis ? { ...p, analysis: { ...p.analysis, manualSections: undefined } } : p))
     void analyze(a.overrides ?? {}, true)
-  }, [updateProject, analyze])
+  }, [updateProject, analyze, checkpoint])
 
   const commitProject = useCallback(() => {
     if (projectRef.current) void save(projectRef.current)
@@ -837,7 +955,7 @@ export function useStudio() {
         if (tuned) buffer = tuned
         else if (!tuneFailed.current.has(tuneKey(c.fileId, mode, sc))) missing.push(tunedFor(c.fileId, raw, mode, sc))
       }
-      ready.push({ buffer, start: c.start, from: c.from, to: c.to, lane: c.lane, gain: takeGain(c.peak) })
+      ready.push({ buffer, start: c.start, from: c.from, to: c.to, lane: c.lane, gain: takeGain(c.peak), fade: { in: c.in, out: c.out, fadeIn: c.fadeIn, fadeOut: c.fadeOut } })
     }
     player.setVocals(ready)
     if (missing.length) {
@@ -864,7 +982,7 @@ export function useStudio() {
         if (!raw) continue
         const mode = laneMix(mix, tracks.find((t) => t.id === c.lane) ?? { id: c.lane, role: 'main' }).fx.autotune
         const buffer = mode === 'off' ? raw : ((await tunedFor(c.fileId, raw, mode, sc)) ?? raw)
-        out.push({ buffer, start: c.start, from: c.from, to: c.to, lane: c.lane, gain: takeGain(c.peak) })
+        out.push({ buffer, start: c.start, from: c.from, to: c.to, lane: c.lane, gain: takeGain(c.peak), fade: { in: c.in, out: c.out, fadeIn: c.fadeIn, fadeOut: c.fadeOut } })
       }
       return out
     },
@@ -941,31 +1059,70 @@ export function useStudio() {
       takeBuffers.current.set(stored.id, buffer)
       // Projekt könnte inzwischen gewechselt sein (sollte während der Aufnahme nicht gehen)
       if (projectRef.current?.id !== p.id) return
+      checkpoint('Aufnahme')
       updateRecording((r) => addTakeTo(r, { ...take, fileId: stored.id }))
     },
-    [updateRecording],
+    [updateRecording, checkpoint],
   )
 
   const deleteTake = useCallback(
     async (id: string) => {
       const t = projectRef.current?.recording?.takes.find((x) => x.id === id)
       if (!t) return
+      // Datei bleibt bis zum Verwerfen des Verlaufs (RÜCKGÄNGIG soll den Take zurückholen können)
+      checkpoint('Take gelöscht')
       updateRecording((r) => ({ ...r, takes: r.takes.filter((x) => x.id !== id) }))
-      takeBuffers.current.delete(t.fileId)
-      await storageRef.current?.deleteFile(t.fileId)
-      await storageRef.current?.usage()
     },
-    [updateRecording],
+    [updateRecording, checkpoint],
   )
 
   const chooseTake = useCallback(
-    (id: string, used: boolean) => updateRecording((r) => setTakeUsed(r, id, used)),
-    [updateRecording],
+    (id: string, used: boolean) => {
+      checkpoint(used ? 'Take gewählt' : 'Take abgewählt')
+      updateRecording((r) => setTakeUsed(r, id, used))
+    },
+    [updateRecording, checkpoint],
+  )
+
+  /** Take an Songzeit `at` in zwei Takes teilen (beide nutzen dieselbe Datei). Liefert die ID des rechten Teils. */
+  const splitTake = useCallback(
+    (id: string, at: number): string | null => {
+      const t = projectRef.current?.recording?.takes.find((x) => x.id === id)
+      if (!t || at <= t.in + 0.05 || at >= t.out - 0.05) return null
+      checkpoint('Take geteilt')
+      const k = Math.round((t.peaks.length * (at - t.in)) / (t.out - t.in))
+      const left: Take = { ...t, out: at, peaks: t.peaks.slice(0, k), fadeOut: undefined }
+      const right: Take = { ...t, id: newId(), in: at, peaks: t.peaks.slice(k), fadeIn: undefined }
+      updateRecording((r) => ({ ...r, takes: r.takes.flatMap((x) => (x.id === id ? [left, right] : [x])) }))
+      return right.id
+    },
+    [updateRecording, checkpoint],
+  )
+
+  /** Ein-/Ausblenden eines Takes (Sekunden, 0 = aus) */
+  const setTakeFade = useCallback(
+    (id: string, fade: { fadeIn?: number; fadeOut?: number }) => {
+      checkpoint('Blende')
+      updateRecording((r) => ({
+        ...r,
+        takes: r.takes.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                fadeIn: fade.fadeIn !== undefined ? fade.fadeIn || undefined : t.fadeIn,
+                fadeOut: fade.fadeOut !== undefined ? fade.fadeOut || undefined : t.fadeOut,
+              }
+            : t,
+        ),
+      }))
+    },
+    [updateRecording, checkpoint],
   )
 
   /** Take zeitlich verschieben (wenn er zu früh/spät klingt). `persist=false` beim Ziehen. */
   const nudgeTake = useCallback(
-    (id: string, seconds: number, persist = true) =>
+    (id: string, seconds: number, persist = true) => {
+      if (persist) checkpoint('Take verschoben')
       updateRecording(
         (r) => ({
           ...r,
@@ -974,8 +1131,9 @@ export function useStudio() {
           ),
         }),
         persist,
-      ),
-    [updateRecording],
+      )
+    },
+    [updateRecording, checkpoint],
   )
 
   /** Spur (oder 'beat') stumm schalten */
@@ -1004,19 +1162,21 @@ export function useStudio() {
       const rec = projectRef.current?.recording ?? emptyRecording()
       const list = tracksOf(rec)
       const t = newTrack(list, role)
+      checkpoint('Spur angelegt')
       updateRecording((r) => ({ ...r, tracks: [...tracksOf(r), t] }))
       return t
     },
-    [updateRecording],
+    [updateRecording, checkpoint],
   )
 
   const renameTrack = useCallback(
     (id: string, name: string) => {
       const clean = name.trim().toUpperCase().slice(0, 16)
-      if (!clean) return
+      if (!clean || tracksOf(projectRef.current?.recording).find((t) => t.id === id)?.name === clean) return
+      checkpoint('Spur umbenannt')
       updateRecording((r) => ({ ...r, tracks: tracksOf(r).map((t) => (t.id === id ? { ...t, name: clean } : t)) }))
     },
-    [updateRecording],
+    [updateRecording, checkpoint],
   )
 
   /** Spur mit allen Takes löschen */
@@ -1024,7 +1184,7 @@ export function useStudio() {
     async (id: string) => {
       const p = projectRef.current
       if (!p) return
-      const gone = (p.recording?.takes ?? []).filter((t) => t.lane === id)
+      checkpoint('Spur gelöscht')
       updateProject((x) => {
         const r = x.recording ?? emptyRecording()
         const lanes = { ...(x.mix?.lanes ?? {}) }
@@ -1041,12 +1201,9 @@ export function useStudio() {
           mix: x.mix ? { ...x.mix, lanes } : x.mix,
         }
       })
-      for (const t of gone) {
-        takeBuffers.current.delete(t.fileId)
-        await storageRef.current?.deleteFile(t.fileId)
-      }
+      // Dateien bleiben bis zum Verwerfen des Verlaufs (RÜCKGÄNGIG)
     },
-    [updateProject],
+    [updateProject, checkpoint],
   )
 
   return {
@@ -1104,6 +1261,13 @@ export function useStudio() {
     nudgeTake,
     setLaneMuted,
     setLaneSolo,
+    splitTake,
+    setTakeFade,
+    checkpoint,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
     tracks,
     addTrack,
     renameTrack,

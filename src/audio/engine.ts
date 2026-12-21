@@ -56,6 +56,29 @@ export interface VocalClip {
   lane: VocalLane
   /** Pegel-Angleichung des Takes vor den Effekten */
   gain: number
+  /** Ein-/Ausblenden (Songzeiten des ganzen Takes, Längen in Sekunden) */
+  fade?: { in: number; out: number; fadeIn: number; fadeOut: number }
+}
+
+/**
+ * Lautstärke-Verlauf eines Clips einplanen: Songzeit [s, e] läuft ab AudioContext-Zeit t0.
+ * Kurze Blende (6 ms) an jeder Schnittkante gegen Knackser, dazu Ein-/Ausblenden des Takes.
+ */
+export function scheduleClipGain(param: AudioParam, t0: number, s: number, e: number, c: VocalClip) {
+  const f = c.fade
+  const level = (x: number) => {
+    let v = 1
+    if (f && f.fadeIn > 0) v = Math.min(v, (x - f.in) / f.fadeIn)
+    if (f && f.fadeOut > 0) v = Math.min(v, (f.out - x) / f.fadeOut)
+    return c.gain * Math.max(0, Math.min(1, v))
+  }
+  const pts = [s + FADE, e - FADE]
+  if (f && f.fadeIn > 0) pts.push(f.in + f.fadeIn)
+  if (f && f.fadeOut > 0) pts.push(f.out - f.fadeOut)
+  const inner = pts.filter((x) => x > s && x < e).sort((a, b) => a - b)
+  param.setValueAtTime(0, t0)
+  for (const x of inner) param.linearRampToValueAtTime(level(x), t0 + (x - s))
+  param.linearRampToValueAtTime(0, t0 + (e - s))
 }
 
 /** Vorlauf beim Starten: Beat, Klick, Spuren und Aufnahme beginnen exakt zur gleichen AudioContext-Zeit. */
@@ -86,6 +109,8 @@ export class BeatPlayer {
   onStateChange?: () => void
   /** Klick (Metronom) auf dem Beat-Raster, zum Prüfen der Analyse */
   clickOn = false
+  /** Lautstärke von Klick und Vorzähler (1 = normal) */
+  clickVolume = 1
   /** Vorzähler: bis zu dieser Songzeit klickt es auch ohne KLICK */
   countInUntil = -Infinity
   private clickGrid: { firstDownbeat: number; period: number; beatsPerBar: number } | null = null
@@ -304,14 +329,10 @@ export class BeatPlayer {
       const e = Math.min(c.to, b, c.start + c.buffer.duration)
       if (e - s < 0.02) continue
       const t0 = at + (s - a)
-      const t1 = t0 + (e - s)
       const node = ctx.createBufferSource()
       node.buffer = c.buffer
       const g = ctx.createGain()
-      g.gain.setValueAtTime(0, t0)
-      g.gain.linearRampToValueAtTime(c.gain, t0 + FADE)
-      g.gain.setValueAtTime(c.gain, Math.max(t0 + FADE, t1 - FADE))
-      g.gain.linearRampToValueAtTime(0, t1)
+      scheduleClipGain(g.gain, t0, s, e, c)
       node.connect(g).connect(this.mix.laneInput(c.lane))
       node.start(t0, s - c.start, e - s)
       node.onended = () => {
@@ -363,7 +384,7 @@ export class BeatPlayer {
         const env = ctx.createGain()
         o.frequency.value = accent ? 1760 : 1100
         // Vorzähler etwas lauter, damit man ihn sicher hört
-        const vol = (accent ? 0.5 : 0.3) * (countIn ? 1.3 : 1)
+        const vol = (accent ? 0.5 : 0.3) * (countIn ? 1.3 : 1) * this.clickVolume
         env.gain.setValueAtTime(vol, ct)
         env.gain.exponentialRampToValueAtTime(0.001, ct + 0.05)
         o.connect(env).connect(ctx.destination)

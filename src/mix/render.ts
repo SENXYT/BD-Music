@@ -2,14 +2,13 @@
  * Song offline berechnen (schneller als Echtzeit): Beat + Takes durch dasselbe Mischpult
  * wie bei der Wiedergabe, danach Lautheit/Limiter im Worker.
  */
-import type { VocalClip } from '../audio/engine'
+import { scheduleClipGain, type VocalClip } from '../audio/engine'
 import { masterChannels } from '../dsp/client'
 import type { MasterInfo } from '../dsp/loudness'
 import type { MixSettings, VocalLane, VocalTrack } from '../storage/types'
 import { MixGraph } from './graph'
 
 export const EXPORT_RATE = 44100
-const FADE = 0.006
 
 export interface RenderJob {
   beat: AudioBuffer | null
@@ -50,14 +49,10 @@ export async function renderMix(job: RenderJob): Promise<AudioBuffer> {
     const e = Math.min(c.to, end, c.start + c.buffer.duration)
     if (e - s < 0.02) continue
     const t0 = s - start
-    const t1 = e - start
     const node = off.createBufferSource()
     node.buffer = c.buffer
     const env = off.createGain()
-    env.gain.setValueAtTime(0, t0)
-    env.gain.linearRampToValueAtTime(c.gain, t0 + FADE)
-    env.gain.setValueAtTime(c.gain, Math.max(t0 + FADE, t1 - FADE))
-    env.gain.linearRampToValueAtTime(0, t1)
+    scheduleClipGain(env.gain, t0, s, e, c)
     node.connect(env).connect(g.laneInput(c.lane))
     node.start(t0, s - c.start, e - s)
   }

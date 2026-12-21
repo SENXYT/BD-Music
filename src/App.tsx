@@ -11,7 +11,7 @@ import { StudioScreen } from './screens/StudioScreen'
 import { TextScreen } from './screens/TextScreen'
 import { Transport } from './screens/Transport'
 import { useStudio } from './state/useStudio'
-import { IconFolder, IconMenu } from './ui/icons'
+import { IconFolder, IconMenu, IconRedo, IconUndo } from './ui/icons'
 
 type Tab = 'studio' | 'text' | 'mix' | 'beat' | 'exp'
 const TABS: { id: Tab; label: string }[] = [
@@ -28,6 +28,13 @@ export default function App() {
   const [tab, setTabState] = useState<Tab>('studio')
   const [mixChannel, setMixChannel] = useState<string | null>(null)
   const [overlay, setOverlay] = useState<null | 'projects' | 'settings'>(null)
+  /** kurze Meldung nach RÜCKGÄNGIG / WIEDERHOLEN */
+  const [toast, setToast] = useState<string | null>(null)
+  useEffect(() => {
+    if (!toast) return
+    const id = window.setTimeout(() => setToast(null), 2500)
+    return () => window.clearTimeout(id)
+  }, [toast])
   const mainRef = useRef<HTMLElement>(null)
   const studioRef = useRef(studio)
   studioRef.current = studio
@@ -105,6 +112,35 @@ export default function App() {
             </h1>
           </span>
         </button>
+        <div className="flex shrink-0 gap-2">
+          {(studio.canUndo || studio.canRedo) && (
+            <>
+              <button
+                type="button"
+                aria-label={studio.canUndo ? `Rückgängig: ${studio.canUndo}` : 'Rückgängig'}
+                disabled={locked || !studio.canUndo}
+                onClick={() => {
+                  const l = studio.undo()
+                  if (l) setToast(`RÜCKGÄNGIG: ${l}`)
+                }}
+                className="flex h-11 w-11 items-center justify-center rounded-hw border border-line bg-panel disabled:opacity-30"
+              >
+                <IconUndo size={20} />
+              </button>
+              <button
+                type="button"
+                aria-label={studio.canRedo ? `Wiederholen: ${studio.canRedo}` : 'Wiederholen'}
+                disabled={locked || !studio.canRedo}
+                onClick={() => {
+                  const l = studio.redo()
+                  if (l) setToast(`WIEDERHOLT: ${l}`)
+                }}
+                className="flex h-11 w-11 items-center justify-center rounded-hw border border-line bg-panel disabled:opacity-30"
+              >
+                <IconRedo size={20} />
+              </button>
+            </>
+          )}
         <button
           type="button"
           aria-label="Einstellungen"
@@ -114,7 +150,13 @@ export default function App() {
         >
           <IconMenu size={20} />
         </button>
+        </div>
       </header>
+      {toast && (
+        <div role="status" className="pointer-events-none fixed inset-x-0 bottom-[92px] z-30 flex justify-center px-3">
+          <span className="rounded-hw border border-sig bg-ink px-3 py-2 font-mono text-[12px] tracking-[0.06em] text-sig">{toast}</span>
+        </div>
+      )}
 
       <nav aria-label="Ansicht" className="grid grid-cols-5 border-b border-line">
         {TABS.map((m, i) => {

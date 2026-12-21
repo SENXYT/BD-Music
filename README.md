@@ -5,7 +5,7 @@ Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein S
 
 ## Aufbau der App (neu, wie bekannte Studio-Apps)
 
-- **Oben:** Projektname (antippen = Projekte) und Einstellungen.
+- **Oben:** Projektname (antippen = Projekte), **Rückgängig / Wiederholen** (Pfeile) und Einstellungen.
 - **Reiter:** **STUDIO** (alle Spuren, aufnehmen) · **TEXT** (schreiben) · **MIX** · **BEAT** (laden, analysieren, Abschnitte) · **EXPORT**.
 - **Unten immer gleich:** ANFANG · PLAY · **REC** · LOOP · KLICK und die Position (Takt, Zeit, Abschnitt). REC springt von überall ins Studio und nimmt auf.
 
@@ -27,6 +27,10 @@ Alles läuft **direkt auf deinem Handy** („local-first“): kein Konto, kein S
 | Studio: alle Spuren untereinander, beliebig viele Spuren (+ SPUR), M (stumm) / S (solo) auch für den Beat, Takes ziehen | neu, bitte testen |
 | Aufnahme mit Teleprompter, Vorzähler, Takes, Punch-in | fertig, bitte testen |
 | Aufnehmen mit Beat auf einem anderen Handy (Beat hier stumm, Klatscher richtet den Take aus) | neu, bitte testen |
+| Bluetooth-Kopfhörer: App nimmt im Musik-Modus auf (Beat klingt normal), Verzögerung per MITKLATSCHEN messen | neu, bitte testen |
+| Rückgängig / Wiederholen (Pfeile oben) | neu, bitte testen |
+| Take teilen, Ein-/Ausblenden | neu, bitte testen |
+| Lautstärke von Klick und Vorzähler | neu |
 | Mix & Master: Vorlagen, Lautstärke/Panorama pro Spur, EQ, Kompressor, De-Esser, Hall, Echo, Autotune, Lautheit −14/−10 LUFS | fertig, bitte testen |
 | Export: ganzer Song, nur Gesang, Instrumental (MP3/WAV), Spuren einzeln, in den Musik-Ordner, Teilen | fertig, bitte testen |
 | Projekt-Sicherung als ZIP (z.B. Google Drive) und wieder laden | fertig, bitte testen |
@@ -115,12 +119,23 @@ Gesangs-Spuren mit allen Takes. Mit **−/+** zoomst du (ganzer Song … 4 Takte
 3. **Wo?** Oben einen **Abschnitt antippen** (z.B. PART 1) = nur dieser Bereich (Punch-in). Ohne Bereich startet die Aufnahme beim Takt der Abspielposition und läuft bis STOP.
 4. Unten **REC** drücken: ein Takt **Vorzähler**, dann läuft die Aufnahme. **TEXT** oben zeigt den Teleprompter (beim Aufnehmen immer).
 5. Der neue Take ist gleich ausgewählt: **ANHÖREN**, **AKTIV** (zu hören oder nicht), **LÖSCHEN**, verschieben mit **◂ TAKT / ◂ SCHLAG / ◂ 10 MS** usw. – oder den ausgewählten Take einfach **mit dem Finger ziehen**.
+   **SCHNEIDEN:** Abspielposition in den Take setzen (auf die Beat-Spur tippen), Take antippen → **HIER TEILEN**. Beide Teile sind eigene Takes (z.B. einen löschen).
+   **EINBLENDEN / AUSBLENDEN:** AUS, KURZ, MITTEL, LANG – sichtbar als Schräge am Take.
+   Etwas falsch gemacht? Oben **Pfeil nach links = Rückgängig** (auch gelöschte Takes und Spuren kommen zurück), Pfeil nach rechts = Wiederholen.
 6. **M** = Spur stumm, **S** = Solo (nur diese Spur hören). Das geht auch für den **BEAT**. Spurnamen antippen = Name ändern, Lautstärke, Panorama, alle Takes, Spur löschen.
 
 Tipps:
 - Setzt du kurz vor dem Takt ein (Auftakt), wird das automatisch mitgenommen.
 - Für alle neuen Takes zu spät/zu früh: in der Einrichtung die Latenz mit **−5 / +5** anpassen.
-- **Bluetooth-Kopfhörer** verzögern stark, dort klappt das Messen nicht. Latenz von Hand (oft 150–250 ms), Kabel-Kopfhörer – oder den Weg unten.
+- **Klick zu laut/leise:** EINRICHTUNG → KLICK + VORZÄHLER: LEISE / MITTEL / LAUT.
+
+### Bluetooth-Kopfhörer
+
+Früher hat Android beim Aufnehmen auf „Telefon-Modus“ geschaltet: Der Beat klang im Bluetooth-Kopfhörer dumpf und komisch.
+Jetzt nimmt die App selbst auf (Musik-Modus): Der Beat bleibt in voller Qualität, aufgenommen wird mit dem **Mikro vom Handy**.
+1. Bluetooth-Kopfhörer verbinden, im Studio **EINRICHTUNG** öffnen → **MITKLATSCHEN**.
+2. 4 tiefe Klicks zählen ein, dann bei jedem hohen Klick **einmal klatschen** (12-mal), genau so, wie du es im Kopfhörer hörst.
+3. Die App misst die Verzögerung und zieht sie von jeder Aufnahme ab. Liegen Takes trotzdem leicht daneben: **−5 / +5**.
 
 ### Beat auf einem anderen Handy (wenn Kopfhörer am Handy Probleme machen)
 

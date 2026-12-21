@@ -113,6 +113,7 @@ export function MixScreen({ studio, initialChannel }: { studio: Studio; initialC
     studio.updateMix((m) => changed({ ...m, lanes: { ...m.lanes, [lane]: { ...laneMix(m, trackOf(lane)), ...patch } } }))
   const setBeat = (patch: Partial<MixSettings['beat']>) => studio.updateMix((m) => changed({ ...m, beat: { ...m.beat, ...patch } }))
   const applyPreset = (id: MixSettings['basePreset']) => {
+    studio.checkpoint('Vorlage geladen')
     studio.updateMix((m) => presetSettings(id, m.master))
     setNotice({ text: `Vorlage ${PRESETS.find((p) => p.id === id)!.label} geladen. Du kannst jetzt alles weiter anpassen.` })
   }

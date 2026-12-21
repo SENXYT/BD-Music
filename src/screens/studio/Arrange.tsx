@@ -37,6 +37,24 @@ const sectionLook = (s: BeatSection, on: boolean) =>
           ? 'border-warn/50 bg-[#1F1608] text-warn'
           : 'border-line bg-panel text-mute'
 
+/** Schräge für Ein-/Ausblenden über dem Clip */
+function FadeMark({ side, width }: { side: 'in' | 'out'; width: number }) {
+  if (width < 2) return null
+  const pts = side === 'in' ? '0,0 100,0 0,100' : '0,0 100,0 100,100'
+  return (
+    <svg
+      aria-hidden="true"
+      className={`pointer-events-none absolute top-0 h-full ${side === 'in' ? 'left-0' : 'right-0'}`}
+      width={width}
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+    >
+      <polygon points={pts} fill="rgba(10,10,10,0.6)" />
+      <line x1="0" y1={side === 'in' ? 100 : 0} x2="100" y2={side === 'in' ? 0 : 100} stroke="#E3EAE5" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
 /** Kleine Taste im Spurkopf (M, S, ●) */
 function HeadKey(props: { label: string; on: boolean; look: 'mute' | 'solo' | 'rec'; onClick: () => void; aria: string; disabled?: boolean }) {
   const onCls = props.look === 'mute' ? 'border-warn bg-warn text-ink' : props.look === 'solo' ? 'border-sigdark bg-sig text-ink' : 'border-[#A3221B] bg-rec text-ink'
@@ -98,7 +116,7 @@ export function Arrange(props: {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [viewW, setViewW] = useState(240)
   const touching = useRef(false)
-  const drag = useRef<null | { takeId: string; x0: number; moved: number; pointer: number; lastDx: number }>(null)
+  const drag = useRef<null | { takeId: string; x0: number; moved: number; pointer: number; lastDx: number; saved?: boolean }>(null)
   const tap = useRef<null | { x: number; y: number }>(null)
 
   const t0 = beat?.trimStart ?? 0
@@ -242,6 +260,11 @@ export function Arrange(props: {
     if (Math.abs(dx - d.lastDx) < 1) return
     d.lastDx = dx
     d.moved = Math.max(d.moved, Math.abs(dx))
+    if (!d.saved) {
+      // Stand für RÜCKGÄNGIG merken (einmal pro Ziehen)
+      d.saved = true
+      studio.checkpoint('Take verschoben')
+    }
     studio.nudgeTake(d.takeId, step, false)
   }
   const onClipUp = (e: React.PointerEvent, take: Take) => {
@@ -355,6 +378,13 @@ export function Arrange(props: {
               >
                 <span className="absolute left-[3px] top-[1px] font-mono text-[10px] font-bold leading-none text-sig">T{take.no}</span>
                 <ClipWave take={take} from={c.from} to={c.to} color={isSel ? '#E3EAE5' : '#3BE37A'} />
+                {/* Ein-/Ausblenden als Schräge */}
+                {(take.fadeIn ?? 0) > 0 && c.from <= take.in + 0.001 && c.from >= t0 && (
+                  <FadeMark side="in" width={Math.min(w, (take.fadeIn ?? 0) * pps)} />
+                )}
+                {(take.fadeOut ?? 0) > 0 && c.to >= take.out - 0.001 && c.to <= t1 && (
+                  <FadeMark side="out" width={Math.min(w, (take.fadeOut ?? 0) * pps)} />
+                )}
               </div>
             )
           })}

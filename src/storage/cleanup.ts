@@ -51,7 +51,11 @@ export async function storageReport(storage: StorageBackend): Promise<StorageRep
     const p = await storage.getProject(s.id)
     const list = byProject.get(s.id) ?? []
     const used = new Set(p ? projectFileIds(p) : [])
-    const unusedIds = new Set((p?.recording?.takes ?? []).filter((t) => t.usedAt == null).map((t) => t.fileId))
+    // Dateien nicht gewählter Takes (nicht, wenn ein gewählter Take dieselbe Datei nutzt, z.B. nach TEILEN)
+    const usedTakeFiles = new Set((p?.recording?.takes ?? []).filter((t) => t.usedAt != null).map((t) => t.fileId))
+    const unusedIds = new Set(
+      (p?.recording?.takes ?? []).filter((t) => t.usedAt == null && !usedTakeFiles.has(t.fileId)).map((t) => t.fileId),
+    )
     const u: ProjectUsage = {
       id: s.id,
       name: s.name,
@@ -107,7 +111,8 @@ export async function deleteUnusedTakes(storage: StorageBackend, onlyProject?: s
     if (!p || !rec) continue
     const drop = rec.takes.filter((t) => t.usedAt == null)
     if (!drop.length) continue
-    for (const t of drop) await storage.deleteFile(t.fileId)
+    const keep = new Set(rec.takes.filter((t) => t.usedAt != null).map((t) => t.fileId))
+    for (const fid of new Set(drop.map((t) => t.fileId))) if (!keep.has(fid)) await storage.deleteFile(fid)
     const next: Project = { ...p, recording: { ...rec, takes: rec.takes.filter((t) => t.usedAt != null) } }
     await storage.saveProject(next)
     n += drop.length

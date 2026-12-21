@@ -5,7 +5,9 @@
  * - Spuren: alte Projekte, neue Spur, Stumm/Solo (auch Beat)
  */
 import { applyManual, mergeNext, moveBoundary, setKind, splitAt, withSections } from '../src/analysis/sections'
+import { scheduleClipGain, type VocalClip } from '../src/audio/engine'
 import { clapShift, findClap } from '../src/recording/clap'
+import { findOnsets } from '../src/recording/latency'
 import { addTake, BEAT_ID, emptyRecording, isAudible, newTrack, resolveClips, tracksOf } from '../src/recording/takes'
 import type { BeatAnalysis, BeatSection, Recording, Take } from '../src/storage/types'
 
@@ -152,6 +154,67 @@ check('Solo Adlib: nur Adlib (Beat aus)', resolveClips(rec).map((x) => x.lane).j
 rec = { ...rec, solo: ['adlib', BEAT_ID] }
 check('Solo Adlib + Beat', isAudible(rec, BEAT_ID) && !isAudible(rec, 'main'))
 check('Export/Mix (ignoreMute) bekommt alle', resolveClips(rec, {}, true).length === 3)
+
+// ---- Blenden: Lautstärke-Verlauf eines Clips
+type Pt = [number, number]
+function gainCurve(s0: number, e0: number, fade?: { in: number; out: number; fadeIn: number; fadeOut: number }): Pt[] {
+  const pts: Pt[] = []
+  const param = {
+    setValueAtTime: (v: number, t: number) => pts.push([t, v]),
+    linearRampToValueAtTime: (v: number, t: number) => pts.push([t, v]),
+  } as unknown as AudioParam
+  scheduleClipGain(param, 10, s0, e0, { gain: 1, fade } as VocalClip)
+  return pts
+}
+const valAt = (pts: Pt[], t: number) => {
+  for (let i = 1; i < pts.length; i++) {
+    const [ta, va] = pts[i - 1]
+    const [tb, vb] = pts[i]
+    if (t >= ta && t <= tb) return tb === ta ? vb : va + ((vb - va) * (t - ta)) / (tb - ta)
+  }
+  return NaN
+}
+let curve = gainCurve(2, 6)
+check('ohne Blende: voll, an den Kanten 0', near(valAt(curve, 12), 1) && near(valAt(curve, 10), 0) && near(valAt(curve, 14), 0))
+curve = gainCurve(2, 6, { in: 2, out: 6, fadeIn: 1, fadeOut: 0.5 })
+check('Einblenden 1 s: Mitte halb laut', near(valAt(curve, 10.5), 0.5, 0.01) && near(valAt(curve, 11), 1), `${valAt(curve, 10.5).toFixed(3)}`)
+check('Ausblenden 0,5 s', near(valAt(curve, 13.75), 0.5, 0.01) && near(valAt(curve, 13.5), 1), `${valAt(curve, 13.75).toFixed(3)}`)
+curve = gainCurve(3, 6, { in: 2, out: 6, fadeIn: 2, fadeOut: 0 })
+check('Teil-Clip mitten in der Einblende', near(valAt(curve, 10 + 0.5), 0.75, 0.01) && near(valAt(curve, 11), 1), `${valAt(curve, 10.5).toFixed(3)}`)
+
+// ---- Take teilen (wie studio.splitTake): beide Teile hörbar, ohne Lücke
+const base2 = mk('s', 'main', 0, 4)
+const peaks = Array.from({ length: 80 }, (_, i) => i)
+const tk = { ...base2, peaks }
+const at = 1.5
+const k = Math.round((tk.peaks.length * (at - tk.in)) / (tk.out - tk.in))
+const L = { ...tk, out: at, peaks: tk.peaks.slice(0, k) }
+const R = { ...tk, id: 's2', in: at, peaks: tk.peaks.slice(k) }
+let r2: Recording = { ...emptyRecording(), takes: [L, R] }
+let cl = resolveClips(r2)
+check('geteilt: zwei Clips, nahtlos', cl.length === 2 && near(cl[0].to, cl[1].from) && cl.every((x) => x.fileId === 's'), cl.map((x) => `${x.from}-${x.to}`).join(' '))
+check('Wellenform aufgeteilt', L.peaks.length + R.peaks.length === 80 && R.peaks[0] === k)
+r2 = { ...r2, takes: [L] }
+cl = resolveClips(r2)
+check('rechten Teil gelöscht → nur links', cl.length === 1 && near(cl[0].to, 1.5))
+
+// ---- Mitklatschen: Einsätze finden
+function claps(times: number[], dur = 6) {
+  const x = new Float32Array(Math.round(dur * sr))
+  for (let i = 0; i < x.length; i++) x[i] = rnd() * 0.004
+  for (const t of times) {
+    const i0 = Math.round(t * sr)
+    for (let q = 0; q < 0.15 * sr && i0 + q < x.length; q++) x[i0 + q] += rnd() * 1.4 * Math.exp(-q / (0.01 * sr))
+  }
+  return x
+}
+const ct = [0.8, 1.467, 2.13, 2.8, 3.47, 4.12]
+const on = findOnsets(claps(ct), sr)
+check(
+  'Klatscher beim Mitklatschen gefunden',
+  on.length === ct.length && on.every((o, i) => near(o, ct[i], 0.002)),
+  on.map((o) => o.toFixed(3)).join(' '),
+)
 
 console.log(`\n${ok}/${ok + fail} bestanden`)
 if (fail) process.exit(1)

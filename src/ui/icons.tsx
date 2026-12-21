@@ -129,3 +129,15 @@ export const IconRhyme = (p: P) => (
     <path d="M3 7h11M3 16h11M17 7h2v9h-2" />
   </Svg>
 )
+export const IconUndo = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 5L4 10l5 5" />
+    <path d="M4 10h10a6 6 0 010 12h-3" transform="translate(0 -3)" />
+  </Svg>
+)
+export const IconRedo = (p: P) => (
+  <Svg {...p}>
+    <path d="M15 5l5 5-5 5" />
+    <path d="M20 10H10a6 6 0 000 12h3" transform="translate(0 -3)" />
+  </Svg>
+)

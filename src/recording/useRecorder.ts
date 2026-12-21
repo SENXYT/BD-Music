@@ -16,12 +16,14 @@ import { keepScreenOn } from '../native/screen'
 import type { Studio } from '../state/useStudio'
 import { newId, type BeatAnalysis, type Take } from '../storage'
 import { clapShift, findClap } from './clap'
-import { estimateLatency, measureLatency } from './latency'
+import { CLAP_CLICKS, CLAP_COUNT_IN, estimateLatency, measureByClapping, measureLatency } from './latency'
 import { Mic } from './mic'
 import { beatElsewhere, detectBounds, makePeaks, nextTakeNo, peakOf } from './takes'
 import { encodeWav } from './wav'
 
-const LATENCY_KEY = 'recLatency'
+/** Latenz getrennt je Aufnahme-Weg (App rechnet Aus-/Eingang selbst ein, Browser nicht) */
+const LATENCY_KEY_WEB = 'recLatency'
+const LATENCY_KEY_APP = 'recLatencyApp'
 export interface LatencySetting {
   ms: number
   source: 'measured' | 'manual'
@@ -86,16 +88,35 @@ export function useRecorder(studio: Studio) {
 
   // ---- Latenz
   const storage = studio.storage
+  const latencyKey = mic.native ? LATENCY_KEY_APP : LATENCY_KEY_WEB
   useEffect(() => {
-    storage?.getSetting<LatencySetting>(LATENCY_KEY).then((v) => setLatency(v ?? null))
-  }, [storage])
-  const latencySec = latency ? latency.ms / 1000 : estimateLatency(micOpen ? mic : null)
+    storage?.getSetting<LatencySetting>(latencyKey).then((v) => setLatency(v ?? null))
+  }, [storage, latencyKey])
+  const latencySec = latency ? latency.ms / 1000 : estimateLatency(mic)
   const saveLatency = useCallback(
     (v: LatencySetting) => {
       setLatency(v)
-      void storage?.setSetting(LATENCY_KEY, v)
+      void storage?.setSetting(latencyKey, v)
     },
-    [storage],
+    [storage, latencyKey],
+  )
+
+  // ---- Klick-Lautstärke (gilt für Klick und Vorzähler, überall)
+  const [clickVolume, setClickVolumeState] = useState(1)
+  useEffect(() => {
+    storage?.getSetting<number>('clickVolume').then((v) => {
+      const x = typeof v === 'number' && v > 0 ? v : 1
+      player.clickVolume = x
+      setClickVolumeState(x)
+    })
+  }, [storage, player])
+  const setClickVolume = useCallback(
+    (v: number) => {
+      player.clickVolume = v
+      setClickVolumeState(v)
+      void storage?.setSetting('clickVolume', v)
+    },
+    [storage, player],
   )
 
   // ---- Bereich + Schleife: Mit LOOP und Bereich spielt nur der Bereich in Schleife
@@ -155,8 +176,9 @@ export function useRecorder(studio: Studio) {
       setPhase('saving')
       const clock = player.clock
       const stoppedAt = player.currentTime
-      const cap = await mic.stopCapture()
+      const capture = mic.stopCapture()
       player.pause()
+      const cap = await capture
       player.countInUntil = -Infinity
       player.loop = loopWas.current
       if (clickWas.current !== null) {
@@ -176,7 +198,7 @@ export function useRecorder(studio: Studio) {
       try {
         const sr = cap.sampleRate
         // Frame → AudioContext-Zeit → Songzeit; die Latenz abziehen, damit der Take auf dem Beat liegt
-        let fileStart = clock.songTime + (cap.firstFrame / sr - clock.ctxTime) - sess.latency
+        let fileStart = clock.songTime + (cap.startTime - clock.ctxTime) - sess.latency
         let samples = cap.samples
         // Alles vor dem Vorzähler weglassen (das Mikro lief schon kurz vorher)
         const cut = Math.floor((sess.preFrom - 0.05 - fileStart) * sr)
@@ -341,7 +363,21 @@ export function useRecorder(studio: Studio) {
       external,
     }
     mic.resetClip()
-    mic.startCapture()
+    try {
+      await mic.startCapture()
+    } catch (e) {
+      session.current = null
+      studio.setVocalOpts({})
+      player.loop = loopWas.current
+      if (clickWas.current !== null) {
+        player.clickOn = clickWas.current
+        clickWas.current = null
+      }
+      setNotice({ text: (e as Error).message, warn: true })
+      closeMic()
+      setPhase('idle')
+      return
+    }
     studio.setRecBusy(true)
     void keepScreenOn(true)
     await player.play(preFrom, { preRoll: true })
@@ -378,21 +414,35 @@ export function useRecorder(studio: Studio) {
     setNotice(null)
   }, [pid])
 
-  const measure = useCallback(async (): Promise<Notice> => {
-    setMeasuring(true)
-    player.pause()
-    let res: Notice
-    try {
-      const r = await measureLatency(mic)
-      saveLatency({ ms: Math.round(r.seconds * 1000), source: 'measured' })
-      res = { text: `Latenz gemessen: ${Math.round(r.seconds * 1000)} ms (${r.hits} von 8 Klicks erkannt). Gilt für neue Takes.` }
-    } catch (e) {
-      res = { text: (e as Error).message, warn: true }
-    }
-    closeMic()
-    setMeasuring(false)
-    return res
-  }, [player, mic, saveLatency, closeMic])
+  /** Latenz messen: 'auto' = Klicks über Lautsprecher, 'clap' = im Kopfhörer-Takt mitklatschen (Bluetooth) */
+  const [clapBeat, setClapBeat] = useState<number | null>(null)
+  const measure = useCallback(
+    async (how: 'auto' | 'clap' = 'auto'): Promise<Notice> => {
+      setMeasuring(true)
+      player.pause()
+      let res: Notice
+      try {
+        if (how === 'clap') {
+          const r = await measureByClapping(mic, (i) => setClapBeat(i))
+          saveLatency({ ms: Math.round(r.seconds * 1000), source: 'measured' })
+          res = {
+            text: `Gemessen: ${Math.round(r.seconds * 1000)} ms (${r.hits} von ${CLAP_CLICKS - 1} Klatschern passten). Gilt für neue Takes.`,
+          }
+        } else {
+          const r = await measureLatency(mic)
+          saveLatency({ ms: Math.round(r.seconds * 1000), source: 'measured' })
+          res = { text: `Latenz gemessen: ${Math.round(r.seconds * 1000)} ms (${r.hits} von 8 Klicks erkannt). Gilt für neue Takes.` }
+        }
+      } catch (e) {
+        res = { text: (e as Error).message, warn: true }
+      }
+      setClapBeat(null)
+      closeMic()
+      setMeasuring(false)
+      return res
+    },
+    [player, mic, saveLatency, closeMic],
+  )
 
   return {
     mic,
@@ -411,6 +461,12 @@ export function useRecorder(studio: Studio) {
     saveLatency,
     measure,
     measuring,
+    clickVolume,
+    setClickVolume,
+    /** beim Mitklatschen: aktueller Schlag (0..3 Einzählen, danach Klatschen) */
+    clapBeat,
+    clapCountIn: CLAP_COUNT_IN,
+    clapTotal: CLAP_COUNT_IN + CLAP_CLICKS,
     armed,
     setArmed,
     region: reg,

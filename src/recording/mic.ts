@@ -1,11 +1,15 @@
 /**
  * Mikrofon: öffnen, Pegel messen, Samples aufnehmen.
  *
- * Aufgenommen wird über einen AudioWorklet im gemeinsamen AudioContext. Jedes Stück
- * kommt mit seiner AudioContext-Frame-Nummer, dadurch weiß die App sample-genau,
- * welche Stelle im Beat gerade lief (wichtig für Takes, die genau im Takt liegen).
+ * Zwei Wege:
+ *  - App (Android): eigenes Plugin mit AudioRecord (`native/recorder.ts`). Android bleibt im
+ *    Musik-Modus, Bluetooth-Kopfhörer klingen normal.
+ *  - Browser: AudioWorklet im gemeinsamen AudioContext. Jedes Stück kommt mit seiner
+ *    AudioContext-Frame-Nummer, dadurch weiß die App sample-genau, welche Stelle im Beat lief.
+ * Beide liefern die AudioContext-Zeit des ersten Samples (`startTime`).
  */
 import { audioContext } from '../audio/engine'
+import { NativeRecorder, nativeRecorderAvailable } from '../native/recorder'
 
 // Der Worklet-Code läuft im Audio-Thread. Als Text eingebettet, damit er ohne
 // extra Datei auch in der Android-App sicher geladen wird.
@@ -73,14 +77,14 @@ function loadWorklet(ctx: AudioContext) {
 }
 
 export interface Captured {
-  /** AudioContext-Frame des ersten Samples */
-  firstFrame: number
+  /** AudioContext-Zeit (Sekunden) des ersten Samples */
+  startTime: number
   sampleRate: number
   samples: Float32Array
 }
 
 export function micAvailable(): boolean {
-  return !!navigator.mediaDevices?.getUserMedia && typeof AudioWorkletNode !== 'undefined'
+  return nativeRecorderAvailable() || (!!navigator.mediaDevices?.getUserMedia && typeof AudioWorkletNode !== 'undefined')
 }
 
 export class Mic {
@@ -95,14 +99,35 @@ export class Mic {
   /** Höchster Pegel seit `resetClip()` */
   maxLevel = 0
   recording = false
+  /** Android-Aufnahme (null = Browser-Weg) */
+  private nat: NativeRecorder | null = nativeRecorderAvailable() ? new NativeRecorder() : null
 
   get isOpen() {
-    return !!this.node
+    return !!this.node || !!this.nat?.open
+  }
+
+  /** Nimmt die App selbst auf (Musik-Modus, Android)? */
+  get native() {
+    return !!this.nat
+  }
+
+  /** Läuft der Ton über Bluetooth? (nur in der App bekannt, nach dem Öffnen) */
+  get bluetooth() {
+    return !!this.nat?.bluetooth
   }
 
   /** Mikrofon öffnen (fragt beim ersten Mal nach der Berechtigung). */
   async open() {
-    if (this.node) return
+    if (this.isOpen) return
+    if (this.nat) {
+      const ctx = audioContext()
+      if (ctx.state === 'suspended') await ctx.resume()
+      await this.nat.openMic((peak) => {
+        this.level = peak
+        if (peak > this.maxLevel) this.maxLevel = peak
+      })
+      return
+    }
     if (!micAvailable()) throw new Error('Dieses Gerät/dieser Browser kann nicht aufnehmen.')
     const ctx = audioContext()
     if (ctx.state === 'suspended') await ctx.resume()
@@ -151,8 +176,9 @@ export class Mic {
     stream.getAudioTracks()[0]?.addEventListener('ended', () => this.close())
   }
 
-  /** Grobe Eingangs-Latenz, die der Browser meldet (Sekunden). */
+  /** Grobe Eingangs-Latenz, die der Browser meldet (Sekunden). In der App schon eingerechnet. */
   get reportedInputLatency(): number {
+    if (this.nat) return 0
     const s = this.stream?.getAudioTracks()[0]?.getSettings() as { latency?: number } | undefined
     return typeof s?.latency === 'number' ? s.latency : 0
   }
@@ -161,7 +187,12 @@ export class Mic {
     this.maxLevel = 0
   }
 
-  startCapture() {
+  async startCapture() {
+    if (this.nat) {
+      this.recording = true
+      await this.nat.start()
+      return
+    }
     if (!this.node) throw new Error('Mikrofon ist nicht offen.')
     this.chunks = []
     this.recording = true
@@ -171,6 +202,11 @@ export class Mic {
   /** Aufnahme beenden; liefert alle Samples ab dem ersten Frame. */
   async stopCapture(): Promise<Captured> {
     const ctx = audioContext()
+    if (this.nat) {
+      this.recording = false
+      const c = await this.nat.stop()
+      return { startTime: c.startTime, sampleRate: c.sampleRate, samples: c.samples }
+    }
     if (this.node && this.recording) {
       await new Promise<void>((resolve) => {
         const t = window.setTimeout(resolve, 500)
@@ -185,16 +221,17 @@ export class Mic {
     this.recording = false
     const chunks = this.chunks
     this.chunks = []
-    if (!chunks.length) return { firstFrame: 0, sampleRate: ctx.sampleRate, samples: new Float32Array(0) }
+    if (!chunks.length) return { startTime: ctx.currentTime, sampleRate: ctx.sampleRate, samples: new Float32Array(0) }
     const first = chunks[0].frame
     const last = chunks[chunks.length - 1]
     const total = last.frame - first + last.data.length
     const out = new Float32Array(total)
     for (const c of chunks) out.set(c.data, c.frame - first)
-    return { firstFrame: first, sampleRate: ctx.sampleRate, samples: out }
+    return { startTime: first / ctx.sampleRate, sampleRate: ctx.sampleRate, samples: out }
   }
 
   close() {
+    if (this.nat?.open) void this.nat.close()
     this.recording = false
     this.chunks = []
     this.stopWait?.()

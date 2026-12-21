@@ -88,6 +88,11 @@ export interface ResolvedClip {
   to: number
   /** Spitzenpegel des Takes (für die Pegel-Angleichung im Mix) */
   peak: number
+  /** Hörbarer Bereich des ganzen Takes + Blenden (für Ein-/Ausblenden) */
+  in: number
+  out: number
+  fadeIn: number
+  fadeOut: number
 }
 
 type Span = [number, number]
@@ -126,7 +131,20 @@ export function resolveClips(rec: Recording, opts: VocalOpts = {}, ignoreMute = 
     if (opts.exclude?.lane === lane) covered.push([opts.exclude.from, opts.exclude.to])
     for (const t of takes) {
       for (const [from, to] of subtract([t.in, t.out], covered)) {
-        if (to - from > 0.02) out.push({ takeId: t.id, fileId: t.fileId, lane, start: t.start, from, to, peak: t.peak })
+        if (to - from > 0.02)
+          out.push({
+            takeId: t.id,
+            fileId: t.fileId,
+            lane,
+            start: t.start,
+            from,
+            to,
+            peak: t.peak,
+            in: t.in,
+            out: t.out,
+            fadeIn: t.fadeIn ?? 0,
+            fadeOut: t.fadeOut ?? 0,
+          })
       }
       covered.push([t.in, t.out])
     }
