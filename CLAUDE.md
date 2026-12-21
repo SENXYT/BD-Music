@@ -57,6 +57,8 @@ Nutzer ist kein Programmierer: Anleitungen kurz, deutsch, Schritt für Schritt. 
 | 10 | Abschnitts-Erkennung neu + Abschnitte löschen/selbst einteilen | **gebaut, wartet auf Nutzer-Test** |
 
 ## Aktueller Stand
+- **Arbeitsregel (Nutzer, 21.12.2026): Ab jetzt immer alles direkt in `main`** – nach fehlerfreiem Build + Tests dort pushen, nicht mehr nachfragen, danach CI und Release `apk-latest` prüfen.
+- Phase 10 (Abschnitte) vom Nutzer freigegeben und in `main` übernommen (21.12.2026).
 - Design entschieden: **Variante B „Mischpult“**, Signalgrün `#3BE37A`. Seit Umbau 21.12.2026: Reiter STUDIO/TEXT/MIX/BEAT/EXPORT + feste Transport-Leiste unten.
   - Entwurf: https://claude.ai/artifact/Asm4PQeXi9sm7XxjmAAKXN (privat beim Nutzer)
 - Phase 1 fertig. Phasen 2–7 gebaut und gepusht; Nutzer testet auf dem Handy (Feedback abwarten, dann Fehler beheben).
